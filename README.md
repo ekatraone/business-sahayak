@@ -37,9 +37,10 @@ Our first example is the price question above: by the end of the call, the owner
 | WhatsApp button that opens the call page with the problem filled in | Built |
 | Summary on WhatsApp after the call | Built |
 | "Did that sort it out?" with two buttons, and a new call link for "not yet" | Built |
-| Voice agent that handles the price question | First draft of the [instructions](agent/README.md), not set up yet |
+| Voice agent that handles the price question | First draft, ready to [paste into Sarvam](agent/README.md), not set up yet |
 | A real call in Hindi | Next |
 | A real WhatsApp conversation on Meta's test number | Next |
+| Demo video | [Script](DEMO.md) written, not recorded |
 | Check-in a few days later | Planned |
 
 "Built" means that the code is here and passes its tests against stand-ins, not that it has met the real service.

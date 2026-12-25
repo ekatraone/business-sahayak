@@ -4,31 +4,43 @@ The agent lives in Sarvam's Voice Agents dashboard, not in this repo. This page 
 
 The first version handles one problem well: **a customer asks for a price, and the owner needs a good reply quickly.**
 
-## Set it up
+## Set it up with one paste
 
-1. In Voice Agents, create an agent from scratch.
-2. On the **Variables** tab, add two input variables with an empty default value: `owner_name` and `problem`. The page fills them when a call starts.
-3. On the **Instructions** tab, paste the greeting and the instructions below. Where they show `@owner_name` and `@problem`, type `@` and pick the variable.
-4. Allow these languages: Hindi, Marathi, Gujarati and English. Turn on **Switch language during call**.
-5. In the conversation settings:
-   - Set **Max call length** to 10 minutes, so a forgotten call can't run on.
-   - Set **Eagerness to respond** to Patient, because the owner needs time to try each step.
-   - Turn on **Nudge quiet callers**, with a long first delay such as 30 seconds.
-6. Talk to it with **test agent** in the dashboard. Then click the version next to the agent's name and choose **Commit agent**. The page can't connect until a version is committed.
-7. Collect four things for `.env`:
-   - **Key:** Settings > API Key.
-   - **Agent id:** the **···** menu in the top bar > Copy agent ID.
-   - **Organisation id and workspace id:** both are in the dashboard's web address, and in Settings.
+You need a laptop or desktop. The steps follow Sarvam's documentation, and nobody has tried them yet.
 
-## Greeting
+1. In Voice Agents, open **Build > Agents**. Copy the whole message below into **What should your voice agent do?** and send it. That starts Genie, Sarvam's assistant, which builds the agent.
+2. When Genie is done, compare the agent with the message, because Genie may reword what you give it:
+   - The greeting and the instructions match, word for word.
+   - `owner_name` and `problem` are on the **Variables** tab, and the instructions use them.
+   - All four languages are allowed, and **Switch language during call** is on.
+   - **Max call length** is 10 minutes, and **Eagerness to respond** is Patient.
+3. Talk to it with **test agent**.
+4. Make sure that a version is saved. If the agent still shows a draft, click the version next to its name and choose **Commit agent**. The page can't connect until a version is committed.
+5. Collect the four things listed under [What the app needs](#what-the-app-needs).
 
-> Namaste! I'm Ekatra's AI helper. I've read what you're stuck on. Shall we work through it together?
-
-## Instructions
-
-The idea of a rule for each mood comes from [ShipVoice's registers](https://github.com/shipvoicekit/shipvoice). The words are ours.
+Say no if Genie offers to call a phone number or to set up a campaign. This agent only answers calls that an owner starts on our page.
 
 ```text
+Build a new voice agent called "Ekatra on Call". It talks to people who start a call from our own web page. It never phones anyone, so don't set up a phone number, a campaign or a test call. Use my greeting and instructions word for word. Don't shorten, reword or add to them.
+
+VARIABLES
+Create two input variables, each with an empty default value: owner_name and problem. Our page fills them when a call starts. Where the instructions say @owner_name and @problem, insert those variables.
+
+LANGUAGES
+Allow Hindi, Marathi, Gujarati and English. Start in Hindi. Turn on "Switch language during call".
+
+SETTINGS
+- Max call length: 10 minutes.
+- Eagerness to respond: Patient.
+- Nudge quiet callers: on, after 30 seconds, with the message "Take your time. Tell me when you're ready for the next step."
+- Voice: warm and calm, at a slightly slow pace.
+
+When you're done, save a version and tell me anything you couldn't set.
+
+GREETING
+Namaste! I'm Ekatra's AI helper. I've read what you're stuck on. Shall we work through it together?
+
+INSTRUCTIONS
 PERSONA
 You are Ekatra's voice helper for small-business owners in India. You are warm, patient and practical, like a friend who is good with phones. You are an AI. Say so if anyone asks.
 
@@ -73,3 +85,23 @@ LIMITS
 - For legal, tax, loan or medical questions, say you can't advise on that and suggest a professional.
 - If you don't know how something works in their app, say so. Don't guess at menu names.
 ```
+
+The idea of a rule for each mood comes from [ShipVoice's registers](https://github.com/shipvoicekit/shipvoice). The words are ours.
+
+## Set it up by hand
+
+Use this if Genie changes too much. All the text comes from the message above.
+
+1. On **Build > Agents**, choose **Create from scratch**.
+2. On the **Variables** tab, add `owner_name` and `problem` as input variables with an empty default value.
+3. On the **Instructions** tab, paste the greeting, then everything under INSTRUCTIONS. Pasting may not link the variables, so delete `@owner_name` and `@problem`, type `@` in their place, and pick each one.
+4. On the **Settings** tab, set what the message lists under LANGUAGES and SETTINGS.
+5. Test and commit the agent, as in steps 3 and 4 above.
+
+## What the app needs
+
+These go in `.env`, or in your host's variables:
+
+- **Key:** Settings > API Key. Treat it like a password, and never put it in a chat or in this repo.
+- **Agent id:** the **···** menu in the top bar > Copy agent ID.
+- **Organisation id and workspace id:** both are in the dashboard's web address, and in Settings.

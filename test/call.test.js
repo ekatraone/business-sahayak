@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
-import { startCall } from '../public/call.js';
+import { LANGUAGES, startCall } from '../public/call.js';
 
 console.error = () => {};
 
@@ -140,4 +141,18 @@ test('hanging up while connecting closes the call that opens afterwards', async 
   assert.equal(audio.stops, 1);
   assert.deepEqual(seen.statuses, ['connecting', 'ended']);
   assert.deepEqual(seen.errors, []);
+});
+
+test('the agent we ask Sarvam for matches what the page sends', async () => {
+  const page = await readFile(new URL('../agent/README.md', import.meta.url), 'utf8');
+  const [, message] = page.match(/```text\n([\s\S]*?)\n```/);
+  const { sdk, agents } = fakeSdk();
+  const { call } = begin(sdk);
+  await wait(5);
+  call.hangUp();
+  for (const name of Object.keys(agents[0].options.config.agent_variables)) {
+    assert.match(message, new RegExp(`@${name}\\b`));
+  }
+  const allowed = message.match(/^Allow (.+?)\./m)[1];
+  for (const { name } of LANGUAGES) assert.ok(allowed.includes(name), `${name} is missing`);
 });
