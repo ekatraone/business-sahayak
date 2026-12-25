@@ -10,4 +10,7 @@ createApp(config).listen(config.port, () => {
   if (config.missing.length) {
     console.log(`Calls are off until .env has: ${config.missing.join(', ')}`);
   }
+  if (config.whatsapp.missing.length) {
+    console.log(`WhatsApp is off until .env has: ${config.whatsapp.missing.join(', ')}`);
+  }
 });

@@ -19,8 +19,11 @@ const servers = [];
 after(() => servers.forEach((server) => server.close()));
 
 async function serve({ env = {}, ...options } = {}) {
-  const log = { error() {} };
-  const server = createApp(readConfig({ ...ENV, ...env }), { fetch: async () => signed(), log, ...options });
+  const server = createApp(readConfig({ ...ENV, ...env }), {
+    fetch: async () => signed(),
+    log: { error() {} },
+    ...options,
+  });
   servers.push(server);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   return `http://127.0.0.1:${server.address().port}`;

@@ -20,11 +20,19 @@ function addLanguages(document, holder) {
   });
 }
 
-export async function mount({ document, mediaDevices, loadSdk, fetch = globalThis.fetch }) {
+/** The link that we send on WhatsApp ends in /c/ and a token. */
+const tokenIn = (pathname) => pathname.match(/^\/c\/([\w-]+)$/)?.[1];
+
+const MAX_LINES_SENT = 100;
+
+export async function mount({ window, mediaDevices, loadSdk, fetch = globalThis.fetch }) {
+  const { document } = window;
   const get = (id) => document.getElementById(id);
   const [form, callPanel, lines] = [get('start'), get('call'), get('lines')];
   const showMessage = (text) => (get('message').textContent = text);
+  const token = tokenIn(window.location.pathname);
   let call;
+  let spoken = [];
 
   addLanguages(document, get('languages'));
 
@@ -36,6 +44,39 @@ export async function mount({ document, mediaDevices, loadSdk, fetch = globalThi
     line.append(speaker, text);
     lines.append(line);
     line.scrollIntoView?.({ block: 'nearest' });
+    spoken.push({ who, text });
+  }
+
+  /** Someone who came from WhatsApp gets the steps there after the call. */
+  async function sendTranscript() {
+    const lines = spoken.slice(-MAX_LINES_SENT);
+    spoken = [];
+    if (!token || !lines.some(({ who }) => who === 'owner')) return;
+    try {
+      const response = await fetch(`/api/invites/${token}/transcript`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lines }),
+        keepalive: true, // Still goes out if the page is being closed.
+      });
+      if (!(await response.json()).sent) throw new Error('The summary was not sent');
+      get('after').textContent = 'We’ve sent your steps to you on WhatsApp.';
+    } catch (error) {
+      console.error(error);
+      get('after').textContent = 'We couldn’t send your steps on WhatsApp. The conversation is still on this page.';
+    }
+  }
+
+  async function fillInFromWhatsApp() {
+    const response = await fetch(`/api/invites/${token}`);
+    if (!response.ok) {
+      showMessage('This link has expired, but you can still write your problem here.');
+      return;
+    }
+    const { problem, name, language } = await response.json();
+    get('problem').value = problem;
+    get('name').value = name;
+    form.elements.language.value = language;
   }
 
   function showStatus(status) {
@@ -43,6 +84,7 @@ export async function mount({ document, mediaDevices, loadSdk, fetch = globalThi
     callPanel.dataset.status = status;
     get('hang-up').hidden = status === 'ended';
     get('again').hidden = status !== 'ended';
+    if (status === 'ended') sendTranscript();
   }
 
   // Load the SDK before the button works. Browsers allow sound only right after
@@ -54,6 +96,7 @@ export async function mount({ document, mediaDevices, loadSdk, fetch = globalThi
       showMessage('Calls aren’t switched on yet. The team still has to add its Sarvam details.');
       return;
     }
+    if (token) await fillInFromWhatsApp();
     sdk = await loadSdk();
   } catch (error) {
     console.error(error);
@@ -68,7 +111,9 @@ export async function mount({ document, mediaDevices, loadSdk, fetch = globalThi
       return;
     }
     showMessage('');
+    get('after').textContent = '';
     lines.replaceChildren();
+    spoken = [];
     form.hidden = true;
     callPanel.hidden = false;
     call = startCall({
@@ -84,6 +129,7 @@ export async function mount({ document, mediaDevices, loadSdk, fetch = globalThi
     });
   });
 
+  window.addEventListener('pagehide', sendTranscript);
   get('hang-up').addEventListener('click', () => call.hangUp());
   get('again').addEventListener('click', () => {
     showMessage('');

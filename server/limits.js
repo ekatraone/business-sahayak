@@ -2,27 +2,27 @@ const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 
 /**
- * Counts the calls handed out in the last hour (per visitor) and the last day
- * (everyone). Counts live in memory, so a restart clears them.
+ * Counts uses in the last hour (per person) and the last day (everyone).
+ * Counts live in memory, so a restart clears them.
  */
-export function createCallLimits({ perDay, perVisitorPerHour, now = Date.now }) {
-  let calls = [];
+export function createLimits({ perDay, perPersonPerHour, now = Date.now }) {
+  let uses = [];
 
   return {
     /** Returns { ok: true, release } or { ok: false }. */
-    take(visitor) {
+    take(person) {
       const time = now();
-      calls = calls.filter((call) => time - call.time < DAY);
-      const recent = calls.filter((call) => call.visitor === visitor && time - call.time < HOUR);
-      if (calls.length >= perDay || recent.length >= perVisitorPerHour) return { ok: false };
+      uses = uses.filter((use) => time - use.time < DAY);
+      const recent = uses.filter((use) => use.person === person && time - use.time < HOUR);
+      if (uses.length >= perDay || recent.length >= perPersonPerHour) return { ok: false };
 
-      const call = { visitor, time };
-      calls.push(call);
+      const use = { person, time };
+      uses.push(use);
       return {
         ok: true,
-        /** Give the call back when it never started. */
+        /** Give the use back when nothing came of it. */
         release() {
-          calls = calls.filter((other) => other !== call);
+          uses = uses.filter((other) => other !== use);
         },
       };
     },

@@ -2,7 +2,10 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createCallLimits } from './limits.js';
+import { createConversation } from './conversation.js';
+import { createLimits } from './limits.js';
+import { createSarvam } from './sarvam.js';
+import { createWhatsApp, isFromMeta, readMessages, sameText } from './whatsapp.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -17,6 +20,19 @@ const TYPES = {
 
 // The voice SDK asks for this path when a call starts.
 const SIGNED_URL_PATH = /^\/api\/sarvam\/orgs\/[^/]+\/workspaces\/[^/]+\/apps\/[^/]+\/url$/;
+// A link that we sent on WhatsApp, and what its page asks for.
+const INVITE_PAGE = /^\/c\/[\w-]+$/;
+const INVITE_API = /^\/api\/invites\/([\w-]+)$/;
+const TRANSCRIPT_API = /^\/api\/invites\/([\w-]+)\/transcript$/;
+
+const MAX_BODY_BYTES = 1024 * 1024;
+
+class RequestError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
 
 function send(res, status, body, headers = {}) {
   res.writeHead(status, {
@@ -75,10 +91,45 @@ function visitorOf(req, trustProxy) {
   return forwarded || req.socket.remoteAddress;
 }
 
+function refuseOtherSites(req) {
+  const site = req.headers['sec-fetch-site'];
+  if (site && site !== 'same-origin') {
+    throw new RequestError(403, 'Calls can only start from this page.');
+  }
+}
+
+async function readBody(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) throw new RequestError(413, 'Too much text.');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+function parseJson(body) {
+  try {
+    return JSON.parse(body);
+  } catch {
+    throw new RequestError(400, 'Not valid JSON.');
+  }
+}
+
 export function createApp(config, { fetch = globalThis.fetch, sdkDir = SDK_DIR, now, log = console } = {}) {
-  const limits = createCallLimits({
+  const sarvam = createSarvam(config, { fetch });
+  const whatsappReady = !config.whatsapp.missing.length && !config.missing.length;
+  const conversation = createConversation({
+    whatsapp: createWhatsApp(config.whatsapp, { fetch }),
+    sarvam,
+    publicUrl: config.whatsapp.publicUrl,
+    now,
+    log,
+  });
+  const callLimits = createLimits({
     perDay: config.maxCallsPerDay,
-    perVisitorPerHour: config.maxCallsPerVisitorPerHour,
+    perPersonPerHour: config.maxCallsPerVisitorPerHour,
     now,
   });
 
@@ -88,61 +139,73 @@ export function createApp(config, { fetch = globalThis.fetch, sdkDir = SDK_DIR, 
    * another agent. The audio then goes straight from the browser to Sarvam.
    */
   async function sendSignedUrl(req, res) {
-    if (config.missing.length) {
-      return sendJson(res, 503, { error: 'Calls are not set up yet.' });
-    }
-    const site = req.headers['sec-fetch-site'];
-    if (site && site !== 'same-origin') {
-      return sendJson(res, 403, { error: 'Calls can only start from this page.' });
-    }
-    const call = limits.take(visitorOf(req, config.trustProxy));
-    if (!call.ok) {
-      return sendJson(res, 429, { error: 'Too many calls for now.' });
-    }
-
-    const { orgId, workspaceId, appId, appVersion } = config;
-    const url = new URL(
-      `orgs/${encodeURIComponent(orgId)}/workspaces/${encodeURIComponent(workspaceId)}` +
-        `/apps/${encodeURIComponent(appId)}/url`,
-      config.runtimeUrl,
-    );
-    url.searchParams.set('interaction_type', 'call');
-    if (appVersion) url.searchParams.set('version', appVersion);
-
+    if (config.missing.length) throw new RequestError(503, 'Calls are not set up yet.');
+    refuseOtherSites(req);
+    const call = callLimits.take(visitorOf(req, config.trustProxy));
+    if (!call.ok) throw new RequestError(429, 'Too many calls for now.');
     try {
-      const upstream = await fetch(url, {
-        headers: { 'X-API-Key': config.apiKey },
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!upstream.ok) {
-        log.error(`Sarvam refused to start a call: HTTP ${upstream.status}`);
-        call.release();
-        return sendJson(res, upstream.status === 429 ? 429 : 502, {
-          error: 'Sarvam could not start the call.',
-        });
-      }
-      const { url: callUrl, reference_id: referenceId } = await upstream.json();
-      if (!callUrl || !referenceId) throw new Error('Sarvam sent no call address');
-      return sendJson(res, 200, { url: callUrl, reference_id: referenceId });
+      return sendJson(res, 200, await sarvam.startCall());
     } catch (error) {
-      log.error(`Could not reach Sarvam: ${error.message}`);
+      log.error(error.message);
       call.release();
-      return sendJson(res, 502, { error: 'Sarvam could not be reached.' });
+      throw new RequestError(error.status === 429 ? 429 : 502, 'Sarvam could not start the call.');
     }
   }
 
+  function verifyWebhook(url, res) {
+    const token = url.searchParams.get('hub.verify_token') ?? '';
+    if (url.searchParams.get('hub.mode') !== 'subscribe' || !sameText(token, config.whatsapp.verifyToken)) {
+      throw new RequestError(403, 'Wrong verify token.');
+    }
+    return send(res, 200, url.searchParams.get('hub.challenge') ?? '', { 'Content-Type': 'text/plain' });
+  }
+
+  async function receiveWebhook(req, res) {
+    const body = await readBody(req);
+    if (!isFromMeta(body, req.headers['x-hub-signature-256'], config.whatsapp.appSecret)) {
+      throw new RequestError(401, 'Wrong signature.');
+    }
+    const messages = readMessages(parseJson(body), config.whatsapp.phoneNumberId);
+    // Answer Meta first. It sends the message again if we take too long.
+    sendJson(res, 200, {});
+    for (const message of messages) conversation.receive(message);
+  }
+
+  async function receiveTranscript(req, res, token) {
+    refuseOtherSites(req);
+    const { lines } = parseJson(await readBody(req)) ?? {};
+    return sendJson(res, 200, { sent: await conversation.finishCall(token, lines) });
+  }
+
   async function handle(req, res) {
-    if (req.method !== 'GET') return sendJson(res, 405, { error: 'Not allowed.' });
-    const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    const url = new URL(req.url, 'http://localhost');
+    const pathname = decodeURIComponent(url.pathname);
+
+    if (pathname === '/webhooks/whatsapp') {
+      if (!whatsappReady) throw new RequestError(503, 'WhatsApp is not set up yet.');
+      if (req.method === 'GET') return verifyWebhook(url, res);
+      if (req.method === 'POST') return receiveWebhook(req, res);
+    }
+    const transcriptOf = pathname.match(TRANSCRIPT_API)?.[1];
+    if (transcriptOf && req.method === 'POST') return receiveTranscript(req, res, transcriptOf);
+    if (req.method !== 'GET') throw new RequestError(405, 'Not allowed.');
 
     if (pathname === '/api/status') return sendJson(res, 200, { ready: !config.missing.length });
+    const inviteToken = pathname.match(INVITE_API)?.[1];
+    if (inviteToken) {
+      const invite = conversation.invite(inviteToken);
+      if (!invite) throw new RequestError(404, 'This link has expired.');
+      return sendJson(res, 200, invite);
+    }
     if (SIGNED_URL_PATH.test(pathname)) return sendSignedUrl(req, res);
     if (pathname.startsWith('/sdk/')) return sendSdkFile(res, sdkDir, pathname.slice('/sdk/'.length));
-    return sendFile(res, PUBLIC_DIR, pathname === '/' ? 'index.html' : pathname.slice(1));
+    const isPage = pathname === '/' || INVITE_PAGE.test(pathname);
+    return sendFile(res, PUBLIC_DIR, isPage ? 'index.html' : pathname.slice(1));
   }
 
   return createServer((req, res) => {
     handle(req, res).catch((error) => {
+      if (error instanceof RequestError) return sendJson(res, error.status, { error: error.message });
       if (error instanceof URIError) return sendJson(res, 400, { error: 'Bad address.' });
       log.error(error);
       return sendJson(res, 500, { error: 'Something went wrong.' });

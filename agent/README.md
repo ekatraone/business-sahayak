@@ -14,8 +14,11 @@ The first version handles one problem well: **a customer asks for a price, and t
    - Set **Max call length** to 10 minutes, so a forgotten call can't run on.
    - Set **Eagerness to respond** to Patient, because the owner needs time to try each step.
    - Turn on **Nudge quiet callers**, with a long first delay such as 30 seconds.
-6. Talk to it with the dashboard's own test, then commit a version. The page can't connect until one is committed.
-7. Put the key and the three ids in `.env`, as the main README describes.
+6. Talk to it with **test agent** in the dashboard. Then click the version next to the agent's name and choose **Commit agent**. The page can't connect until a version is committed.
+7. Collect four things for `.env`:
+   - **Key:** Settings > API Key.
+   - **Agent id:** the **···** menu in the top bar > Copy agent ID.
+   - **Organisation id and workspace id:** both are in the dashboard's web address, and in Settings.
 
 ## Greeting
 

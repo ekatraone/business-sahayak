@@ -1,7 +1,7 @@
 import { mount } from './page.js';
 
 mount({
-  document,
+  window,
   mediaDevices: navigator.mediaDevices,
   loadSdk: () => import('/sdk/browser.js'),
 });

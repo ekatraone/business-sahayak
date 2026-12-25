@@ -1,9 +1,27 @@
-const REQUIRED = {
+const CALL_SETTINGS = {
   apiKey: 'SARVAM_API_KEY',
   orgId: 'SARVAM_ORG_ID',
   workspaceId: 'SARVAM_WORKSPACE_ID',
   appId: 'SARVAM_APP_ID',
 };
+
+const WHATSAPP_SETTINGS = {
+  accessToken: 'WHATSAPP_ACCESS_TOKEN',
+  phoneNumberId: 'WHATSAPP_PHONE_NUMBER_ID',
+  appSecret: 'WHATSAPP_APP_SECRET',
+  verifyToken: 'WHATSAPP_VERIFY_TOKEN',
+  publicUrl: 'PUBLIC_URL',
+};
+
+function readGroup(env, settings) {
+  const values = Object.fromEntries(
+    Object.entries(settings).map(([name, variable]) => [name, (env[variable] ?? '').trim()]),
+  );
+  const missing = Object.entries(settings)
+    .filter(([name]) => !values[name])
+    .map(([, variable]) => variable);
+  return { ...values, missing };
+}
 
 function wholeNumber(value, fallback) {
   const number = Number(value);
@@ -13,18 +31,18 @@ function wholeNumber(value, fallback) {
 }
 
 export function readConfig(env) {
-  const config = {};
-  for (const [name, variable] of Object.entries(REQUIRED)) {
-    config[name] = (env[variable] ?? '').trim();
-  }
-  config.missing = Object.entries(REQUIRED)
-    .filter(([name]) => !config[name])
-    .map(([, variable]) => variable);
-  config.appVersion = (env.SARVAM_APP_VERSION ?? '').trim();
-  config.runtimeUrl = 'https://apps.sarvam.ai/api/app-runtime/';
-  config.port = wholeNumber(env.PORT, 3000);
-  config.maxCallsPerDay = wholeNumber(env.MAX_CALLS_PER_DAY, 40);
-  config.maxCallsPerVisitorPerHour = wholeNumber(env.MAX_CALLS_PER_VISITOR_PER_HOUR, 5);
-  config.trustProxy = env.TRUST_PROXY === '1';
-  return config;
+  const calls = readGroup(env, CALL_SETTINGS);
+  const whatsapp = readGroup(env, WHATSAPP_SETTINGS);
+  return {
+    ...calls,
+    appVersion: (env.SARVAM_APP_VERSION ?? '').trim(),
+    // Sarvam's docs don't say whether a Voice Agents key also works for its
+    // speech and text models, so a second key can be set for those.
+    modelsApiKey: (env.SARVAM_MODELS_API_KEY ?? '').trim() || calls.apiKey,
+    whatsapp: { ...whatsapp, publicUrl: whatsapp.publicUrl.replace(/\/+$/, '') },
+    port: wholeNumber(env.PORT, 3000),
+    maxCallsPerDay: wholeNumber(env.MAX_CALLS_PER_DAY, 40),
+    maxCallsPerVisitorPerHour: wholeNumber(env.MAX_CALLS_PER_VISITOR_PER_HOUR, 5),
+    trustProxy: env.TRUST_PROXY === '1',
+  };
 }
