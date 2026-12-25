@@ -1,0 +1,188 @@
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f6f5f0, #121715);
+  --panel: light-dark(#ffffff, #1c2421);
+  --ink: light-dark(#17211d, #edf2ef);
+  --quiet: light-dark(#56635d, #a5b3ac);
+  --line: light-dark(#cfd6d1, #3a4742);
+  --brand: light-dark(#0b5d4a, #6fd3b5);
+  --on-brand: light-dark(#ffffff, #0c231c);
+  --stop: light-dark(#a8321f, #ff9c88);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Our own display rules would otherwise beat the hidden attribute. */
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 1.0625rem/1.5 system-ui, 'Noto Sans Devanagari', 'Noto Sans Gujarati', sans-serif;
+}
+
+main {
+  max-width: 32rem;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 3rem;
+}
+
+.brand {
+  margin: 0 0 1.5rem;
+  color: var(--brand);
+  font-weight: 700;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.875rem;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+header p:last-child {
+  color: var(--quiet);
+}
+
+form,
+#call {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1.5rem;
+}
+
+form > label,
+legend {
+  margin-top: 0.75rem;
+  padding: 0;
+  font-weight: 600;
+}
+
+.optional,
+.small {
+  color: var(--quiet);
+  font-weight: 400;
+}
+
+.small {
+  margin: 0.25rem 0 0;
+  font-size: 0.9375rem;
+}
+
+textarea,
+input:not([type='radio']) {
+  width: 100%;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.625rem;
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+}
+
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+#languages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+#languages label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+  border: 1px solid var(--line);
+  border-radius: 0.625rem;
+  background: var(--panel);
+}
+
+#languages label:has(:checked) {
+  border-color: var(--brand);
+}
+
+input[type='radio'] {
+  accent-color: var(--brand);
+}
+
+button {
+  min-height: 3.25rem;
+  margin-top: 1rem;
+  border: 0;
+  border-radius: 0.625rem;
+  background: var(--brand);
+  color: var(--on-brand);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+#hang-up {
+  border: 2px solid var(--stop);
+  background: transparent;
+  color: var(--stop);
+}
+
+:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
+}
+
+#status {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+#call[data-status='speaking'] #status {
+  color: var(--brand);
+}
+
+#lines {
+  display: grid;
+  gap: 0.75rem;
+  max-height: 50vh;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+#lines li {
+  overflow-wrap: anywhere;
+}
+
+#lines span {
+  display: block;
+  color: var(--quiet);
+  font-size: 0.875rem;
+}
+
+#lines .agent {
+  padding: 0.75rem;
+  border-radius: 0.625rem;
+  background: var(--panel);
+}
+
+#message:not(:empty) {
+  margin-top: 1.25rem;
+  color: var(--stop);
+}

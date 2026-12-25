@@ -1,0 +1,17 @@
+{
+  "name": "ekatra-on-call",
+  "version": "0.1.0",
+  "private": true,
+  "description": "WhatsApp tips plus a voice agent call that helps a small-business owner get past the step they are stuck on.",
+  "type": "module",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@sarvam/voice-agents-sdk": "0.0.42"
+  }
+}
