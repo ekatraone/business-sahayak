@@ -43,6 +43,6 @@ export function readConfig(env) {
     port: wholeNumber(env.PORT, 3000),
     maxCallsPerDay: wholeNumber(env.MAX_CALLS_PER_DAY, 40),
     maxCallsPerVisitorPerHour: wholeNumber(env.MAX_CALLS_PER_VISITOR_PER_HOUR, 5),
-    trustProxy: env.TRUST_PROXY === '1',
+    trustProxyHops: wholeNumber(env.TRUST_PROXY_HOPS, 0),
   };
 }

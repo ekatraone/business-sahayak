@@ -84,10 +84,25 @@ test('a visitor’s hourly limit resets after an hour', async () => {
 });
 
 test('the daily limit covers all visitors together', async () => {
-  const base = await serve({ env: { MAX_CALLS_PER_DAY: '1', TRUST_PROXY: '1' } });
+  const base = await serve({ env: { MAX_CALLS_PER_DAY: '1', TRUST_PROXY_HOPS: '1' } });
   const from = (ip) => fetch(base + CALL_PATH, { headers: { 'X-Forwarded-For': ip } });
   assert.equal((await from('1.1.1.1')).status, 200);
   assert.equal((await from('2.2.2.2')).status, 429);
+});
+
+test('behind two proxies, each visitor has their own limit and can’t fake an address', async () => {
+  const base = await serve({ env: { MAX_CALLS_PER_VISITOR_PER_HOUR: '1', TRUST_PROXY_HOPS: '2' } });
+  const from = async (list) => (await fetch(base + CALL_PATH, { headers: { 'X-Forwarded-For': list } })).status;
+  assert.equal(await from('1.1.1.1, 9.9.9.9'), 200);
+  assert.equal(await from('2.2.2.2, 9.9.9.9'), 200);
+  assert.equal(await from('3.3.3.3, 1.1.1.1, 9.9.9.9'), 429);
+});
+
+test('without a proxy, the address list is ignored', async () => {
+  const base = await serve({ env: { MAX_CALLS_PER_VISITOR_PER_HOUR: '1' } });
+  const from = async (list) => (await fetch(base + CALL_PATH, { headers: { 'X-Forwarded-For': list } })).status;
+  assert.equal(await from('1.1.1.1'), 200);
+  assert.equal(await from('2.2.2.2'), 429);
 });
 
 test('a call that Sarvam refuses doesn’t use up the limit', async () => {

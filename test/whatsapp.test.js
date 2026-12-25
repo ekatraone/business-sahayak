@@ -4,6 +4,7 @@ import { after, test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createApp } from '../server/app.js';
 import { readConfig } from '../server/config.js';
+import { toWhatsApp } from '../server/format.js';
 import { MESSAGES, STOPPED, TIP } from '../server/messages.js';
 
 const ENV = {
@@ -27,10 +28,12 @@ after(() => servers.forEach((server) => server.close()));
 async function serve({ answers = {}, env = {}, now } = {}) {
   const sent = [];
   const asked = [];
+  const logged = [];
   const services = {
     understand: () => ({ is_problem: true, problem: PROBLEM, language: 'Hindi' }),
     sumUp: () => '1. दाम लिखा',
     transcribe: () => Response.json({ transcript: PROBLEM, language_code: 'mr-IN' }),
+    send: () => Response.json({}),
     ...answers,
   };
   async function fakeFetch(input, options = {}) {
@@ -38,7 +41,7 @@ async function serve({ answers = {}, env = {}, now } = {}) {
     if (url === 'https://graph.facebook.com/v26.0/111/messages') {
       assert.equal(options.headers.Authorization, 'Bearer test-token');
       sent.push(JSON.parse(options.body));
-      return Response.json({});
+      return services.send();
     }
     if (url === 'https://graph.facebook.com/v26.0/media-1') {
       return Response.json({ url: 'https://media.test/file', mime_type: 'audio/ogg; codecs=opus', file_size: 9 });
@@ -59,13 +62,16 @@ async function serve({ answers = {}, env = {}, now } = {}) {
     throw new Error(`Unexpected request to ${url}`);
   }
 
-  const server = createApp(readConfig({ ...ENV, ...env }), { fetch: fakeFetch, now, log: { error() {} } });
+  const server = createApp(readConfig({ ...ENV, ...env }), { fetch: fakeFetch, now, log: { error: (line) => logged.push(line) } });
   servers.push(server);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
 
   let nextId = 0;
-  async function receive(message, { secret = 'test-secret', id = `m${nextId++}`, to = '111' } = {}) {
+  const receive = (message, { id = `m${nextId++}`, ...options } = {}) =>
+    post({ messages: [{ id, from: OWNER, ...message }] }, options);
+
+  async function post(news, { secret = 'test-secret', to = '111' } = {}) {
     const body = JSON.stringify({
       entry: [
         {
@@ -74,7 +80,7 @@ async function serve({ answers = {}, env = {}, now } = {}) {
               value: {
                 metadata: { phone_number_id: to },
                 contacts: [{ wa_id: OWNER, profile: { name: 'Asha Patil' } }],
-                messages: [{ id, from: OWNER, ...message }],
+                ...news,
               },
             },
           ],
@@ -91,10 +97,12 @@ async function serve({ answers = {}, env = {}, now } = {}) {
     return response.status;
   }
   const text = (body) => ({ type: 'text', text: { body } });
+  const tap = (id) => ({ type: 'interactive', interactive: { type: 'button_reply', button_reply: { id, title: '' } } });
+  const choicesIn = (message) => message.interactive.action.buttons.map(({ reply }) => reply);
   const linkIn = (message) => message.interactive.action.parameters.url;
   const finish = async (token, lines, headers = {}) =>
     (await fetch(`${base}/api/invites/${token}/transcript`, { method: 'POST', headers, body: JSON.stringify({ lines }) })).json();
-  return { base, sent, asked, receive, text, linkIn, finish };
+  return { base, sent, asked, logged, receive, post, text, tap, choicesIn, linkIn, finish };
 }
 
 const LINES = [{ who: 'agent', text: 'Namaste' }, { who: 'owner', text: 'Hello' }];
@@ -121,6 +129,105 @@ test('hi, tip, problem, call link, summary', async () => {
   assert.equal(asked.at(-1).messages[1].content, 'Helper: Namaste\nOwner: Hello');
   assert.equal(sent[2].to, OWNER);
   assert.equal(sent[2].text.body, MESSAGES.Hindi.summary('1. दाम लिखा'));
+});
+
+/** Up to "did it work?" after a first call. */
+async function afterCall(options) {
+  const chat = await serve(options);
+  await chat.receive(chat.text('customer asks price'));
+  const token = chat.linkIn(chat.sent[0]).split('/').at(-1);
+  await chat.finish(token, LINES);
+  const [worked, stuck] = chat.choicesIn(chat.sent[2]);
+  return { ...chat, token, worked, stuck };
+}
+
+test('after the summary we ask if it worked, and a second tap does nothing', async () => {
+  const { sent, receive, tap, worked, stuck } = await afterCall();
+  assert.equal(sent[2].interactive.body.text, MESSAGES.Hindi.check);
+  assert.deepEqual([worked.title, stuck.title], [MESSAGES.Hindi.worked, MESSAGES.Hindi.stuck]);
+  await receive(tap(worked.id));
+  await receive(tap(worked.id));
+  assert.equal(sent.length, 4);
+  assert.equal(sent[3].text.body, MESSAGES.Hindi.workedReply);
+});
+
+test('"not yet" brings a new link with the same problem', async () => {
+  const { base, sent, receive, tap, stuck, token, linkIn } = await afterCall();
+  await receive(tap(stuck.id));
+  assert.equal(sent[3].interactive.body.text, MESSAGES.Hindi.again);
+  const next = linkIn(sent[3]).split('/').at(-1);
+  assert.notEqual(next, token);
+  assert.equal((await (await fetch(`${base}/api/invites/${next}`)).json()).problem, PROBLEM);
+});
+
+test('a tap that we no longer know, or on someone else’s button, only gets the tip', async () => {
+  let time = 0;
+  const { sent, receive, tap, stuck } = await afterCall({ now: () => time });
+  await receive({ ...tap(stuck.id), from: '910000000001' });
+  time = 25 * 60 * 60 * 1000;
+  await receive(tap(stuck.id));
+  assert.deepEqual(sent.slice(3).map(({ text }) => text.body), [TIP, TIP]);
+});
+
+test('if asking fails, the summary still counts as sent', async () => {
+  let sends = 0;
+  const { receive, text, linkIn, finish, sent, logged } = await serve({
+    answers: { send: () => (++sends === 3 ? new Response('', { status: 500 }) : Response.json({})) },
+  });
+  await receive(text('customer asks price'));
+  assert.deepEqual(await finish(linkIn(sent[0]).split('/').at(-1), LINES), { sent: true });
+  assert.equal(logged.length, 1);
+});
+
+test('a STOP sent straight after a problem still closes the link', async () => {
+  let release;
+  const slow = new Promise((resolve) => (release = resolve));
+  const { base, sent, receive, text, linkIn } = await serve({
+    answers: {
+      understand: () =>
+        new Response(
+          new ReadableStream({
+            async start(stream) {
+              await slow;
+              const content = JSON.stringify({ is_problem: true, problem: PROBLEM, language: 'Hindi' });
+              stream.enqueue(new TextEncoder().encode(JSON.stringify({ choices: [{ message: { content } }] })));
+              stream.close();
+            },
+          }),
+        ),
+    },
+  });
+  await receive(text('customer asks price'));
+  await receive(text('STOP'));
+  assert.equal(sent.length, 0);
+  release();
+  await wait(30);
+  assert.equal(sent[1].text.body, STOPPED);
+  assert.equal((await fetch(`${base}/api/invites/${linkIn(sent[0]).split('/').at(-1)}`)).status, 404);
+});
+
+test('the log says why a message failed, without the person’s number', async () => {
+  const refusal = { error: { code: 131030, message: 'Recipient phone number not in allowed list' } };
+  const { receive, post, text, logged } = await serve({ answers: { send: () => Response.json(refusal, { status: 400 }) } });
+  await receive(text('hi'));
+  await post({
+    statuses: [
+      { id: 'a', status: 'failed', recipient_id: OWNER, errors: [{ code: 131047, title: 'Re-engagement message' }] },
+      { id: 'b', status: 'delivered', recipient_id: OWNER },
+    ],
+  });
+  assert.deepEqual(logged, [
+    'WhatsApp refused a request: HTTP 400, 131030 Recipient phone number not in allowed list',
+    'WhatsApp could not deliver a message: 131047 Re-engagement message',
+  ]);
+});
+
+test('Gemma’s Markdown becomes WhatsApp’s formatting', () => {
+  assert.equal(
+    toWhatsApp('## **Your steps**\n\n\n\n1. Open **WhatsApp**\n- See [the guide](https://a.test)\n* Send it\n'),
+    '*Your steps*\n\n1. Open *WhatsApp*\n• See the guide (https://a.test)\n• Send it',
+  );
+  assert.equal(toWhatsApp('1. *दाम* लिखा'), '1. *दाम* लिखा');
 });
 
 test('a voice note becomes text, and its own language is used', async () => {
@@ -219,8 +326,8 @@ test('WhatsApp stays off until it is set up, and one person can’t flood it', a
 
 test('every fixed message fits WhatsApp’s limits', () => {
   assert.ok(TIP.length <= 1024);
-  for (const { ready, button } of Object.values(MESSAGES)) {
-    assert.ok(button.length <= 20, button);
+  for (const { ready, button, worked, stuck } of Object.values(MESSAGES)) {
+    for (const label of [button, worked, stuck]) assert.ok(label.length <= 20, label);
     assert.ok(ready('x'.repeat(300)).length <= 1024);
   }
 });

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createConversation } from './conversation.js';
 import { createLimits } from './limits.js';
 import { createSarvam } from './sarvam.js';
-import { createWhatsApp, isFromMeta, readMessages, sameText } from './whatsapp.js';
+import { createWhatsApp, isFromMeta, readFailures, readMessages, sameText } from './whatsapp.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -85,10 +85,14 @@ async function sendSdkFile(res, sdkDir, relativePath) {
   return sendJson(res, 404, { error: 'Not found.' });
 }
 
-function visitorOf(req, trustProxy) {
-  // The last entry is the one that our own hosting provider's proxy added.
-  const forwarded = trustProxy && req.headers['x-forwarded-for']?.split(',').at(-1).trim();
-  return forwarded || req.socket.remoteAddress;
+/**
+ * Each proxy adds the address it heard from to the end of the list, so count
+ * back from there. Anything further left could be made up by the visitor.
+ */
+function visitorOf(req, proxyHops) {
+  const forwarded = (req.headers['x-forwarded-for'] ?? '').split(',').map((entry) => entry.trim()).filter(Boolean);
+  if (!proxyHops || !forwarded.length) return req.socket.remoteAddress;
+  return forwarded.at(-proxyHops) ?? forwarded[0];
 }
 
 function refuseOtherSites(req) {
@@ -141,7 +145,7 @@ export function createApp(config, { fetch = globalThis.fetch, sdkDir = SDK_DIR, 
   async function sendSignedUrl(req, res) {
     if (config.missing.length) throw new RequestError(503, 'Calls are not set up yet.');
     refuseOtherSites(req);
-    const call = callLimits.take(visitorOf(req, config.trustProxy));
+    const call = callLimits.take(visitorOf(req, config.trustProxyHops));
     if (!call.ok) throw new RequestError(429, 'Too many calls for now.');
     try {
       return sendJson(res, 200, await sarvam.startCall());
@@ -165,10 +169,14 @@ export function createApp(config, { fetch = globalThis.fetch, sdkDir = SDK_DIR, 
     if (!isFromMeta(body, req.headers['x-hub-signature-256'], config.whatsapp.appSecret)) {
       throw new RequestError(401, 'Wrong signature.');
     }
-    const messages = readMessages(parseJson(body), config.whatsapp.phoneNumberId);
+    const payload = parseJson(body);
+    const messages = readMessages(payload, config.whatsapp.phoneNumberId);
     // Answer Meta first. It sends the message again if we take too long.
     sendJson(res, 200, {});
     for (const message of messages) conversation.receive(message);
+    for (const reason of readFailures(payload, config.whatsapp.phoneNumberId)) {
+      log.error(`WhatsApp could not deliver a message: ${reason}`);
+    }
   }
 
   async function receiveTranscript(req, res, token) {

@@ -19,7 +19,7 @@ Owners of small businesses in India who have just learned about an AI tool and w
 1. **Tip:** after a session, the owner gets one tip on WhatsApp, and a question: are you stuck on anything?
 2. **Problem:** they answer by text or voice note, in their own language.
 3. **Call:** they tap a button, and a voice agent walks them through the problem. It gives one step at a time and waits while they try.
-4. **Summary:** WhatsApp sends them the steps they took.
+4. **Summary:** WhatsApp sends them the steps they took, and asks if it worked. If not, they get another call.
 5. **Check-in:** a few days later, WhatsApp asks if they're still using the tool.
 
 The owner always starts the call. We don't ring people.
@@ -36,6 +36,7 @@ Our first example is the price question above: by the end of the call, the owner
 | WhatsApp tip, and the owner's problem by text or voice note | Built |
 | WhatsApp button that opens the call page with the problem filled in | Built |
 | Summary on WhatsApp after the call | Built |
+| "Did that sort it out?" with two buttons, and a new call link for "not yet" | Built |
 | Voice agent that handles the price question | First draft of the [instructions](agent/README.md), not set up yet |
 | A real call in Hindi | Next |
 | A real WhatsApp conversation on Meta's test number | Next |
@@ -77,7 +78,7 @@ You need [Node.js](https://nodejs.org) 20.12 or newer, and a Sarvam account with
 
 5. Write a problem and tap **Start call**. This works without WhatsApp.
 
-To try it on a phone, the page has to be served over https, because phones allow the microphone only there. Run the tests with `npm test`. They need no key and make no calls.
+To try it on a phone, the page has to be served over https, because phones allow the microphone only there. When you host it, set `TRUST_PROXY_HOPS` to the number of proxies your provider uses, which is 2 on Railway. Otherwise all visitors share one hourly limit. Run the tests with `npm test`. They need no key and make no calls.
 
 ### Add WhatsApp
 
@@ -86,6 +87,8 @@ To try it on a phone, the page has to be served over https, because phones allow
 3. Fill in the WhatsApp part of `.env`, and restart the server.
 4. In the app's WhatsApp **Configuration**, set the callback URL to `https://your-address/webhooks/whatsapp`, type your verify token, and subscribe to **messages**.
 5. Send "hi" from one of the listed phones.
+
+If a message doesn't arrive, the server's log gives WhatsApp's reason. With a test number it's often 131030: that phone isn't on the list from step 1.
 
 We only answer people who write first, so no message template is needed. WhatsApp allows these replies for 24 hours after a person's last message. The later check-in will need an approved template.
 
@@ -109,6 +112,19 @@ An owner who comes from WhatsApp opens a private link that lasts a day. When the
 - Our server has no database. It keeps an owner's phone number, first name and problem in memory for up to a day, so that it can send the summary. Sending STOP deletes the name and the problem at once, and closes the link. The number stays in the daily message count until the day is over.
 - The call transcript is used to write the summary, and our server doesn't keep it.
 - Sarvam processes the voice note, the messages and the call, and may keep records of them. We give it a random id for each call, never the owner's phone number. WhatsApp messages go through Meta.
+
+## What came before the hackathon
+
+Ekatra already teaches short courses on WhatsApp, and built [Ekatra Offline](https://github.com/ekatraone/ekatra-offline-hackathon) for another hackathon in autumn 2026. We read that code before writing parts of this. The code here was written for this project from 25 December 2026, with Claude Code, except for one adapted file.
+
+| Taken from earlier work | How it's used here |
+| --- | --- |
+| WhatsApp formatting, from [ekatra-platform-base](https://github.com/ekatraone/ekatra-platform-base) (MIT) | Adapted in `server/format.js` |
+| Buttons to answer with, and ignoring a second tap | The idea only, for "Did that sort it out?" |
+| Handling one message at a time for each person, and logging why WhatsApp failed | The idea only |
+| Railway puts two proxies in front of an app | A lesson from running the earlier project |
+
+The call page, the voice agent, the voice notes and everything that uses Sarvam are new.
 
 ## Team
 

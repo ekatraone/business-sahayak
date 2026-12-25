@@ -14,23 +14,42 @@ export function isFromMeta(rawBody, signature, appSecret) {
   return typeof signature === 'string' && sameText(signature, expected);
 }
 
-/** The messages in one webhook that were sent to our own number. */
+/** What one webhook says about our own number. */
+function readValues(payload, phoneNumberId) {
+  return (payload?.entry ?? [])
+    .flatMap((entry) => entry.changes ?? [])
+    .map(({ value }) => value)
+    .filter((value) => value?.metadata?.phone_number_id === phoneNumberId);
+}
+
 export function readMessages(payload, phoneNumberId) {
-  const changes = (payload?.entry ?? []).flatMap((entry) => entry.changes ?? []);
-  return changes
-    .filter(({ value }) => value?.metadata?.phone_number_id === phoneNumberId)
-    .flatMap(({ value }) =>
+  return readValues(payload, phoneNumberId)
+    .flatMap((value) =>
       (value.messages ?? []).map((message) => ({
         id: message.id,
         from: message.from,
         type: message.type,
         text: message.text?.body ?? '',
         audioId: message.audio?.id,
+        buttonId: message.interactive?.button_reply?.id ?? '',
         name: value.contacts?.find((contact) => contact.wa_id === message.from)?.profile?.name ?? '',
       })),
     )
     .filter(({ id, from }) => id && from);
 }
+
+/**
+ * Why messages that WhatsApp first accepted never arrived. It reports this only
+ * here, later. The person's number is left out, because this goes to the log.
+ */
+export function readFailures(payload, phoneNumberId) {
+  return readValues(payload, phoneNumberId)
+    .flatMap((value) => value.statuses ?? [])
+    .filter(({ status }) => status === 'failed')
+    .map(({ errors }) => describeError(errors?.[0]));
+}
+
+const describeError = (error) => [error?.code, error?.title ?? error?.message].filter(Boolean).join(' ') || 'no reason given';
 
 export function createWhatsApp({ accessToken, phoneNumberId }, { fetch = globalThis.fetch } = {}) {
   const headers = { Authorization: `Bearer ${accessToken}` };
@@ -41,7 +60,10 @@ export function createWhatsApp({ accessToken, phoneNumberId }, { fetch = globalT
       headers: { ...headers, ...options.headers },
       signal: AbortSignal.timeout(20_000),
     });
-    if (!response.ok) throw new Error(`WhatsApp refused a request: HTTP ${response.status}`);
+    if (!response.ok) {
+      const { error } = await response.json().catch(() => ({}));
+      throw new Error(`WhatsApp refused a request: HTTP ${response.status}, ${describeError(error)}`);
+    }
     return response;
   }
 
@@ -55,6 +77,17 @@ export function createWhatsApp({ accessToken, phoneNumberId }, { fetch = globalT
 
   return {
     sendText: (to, body) => send(to, { type: 'text', text: { body, preview_url: false } }),
+
+    /** A question with up to three answers to tap. The tap comes back with the button's id. */
+    sendChoices: (to, { body, choices }) =>
+      send(to, {
+        type: 'interactive',
+        interactive: {
+          type: 'button',
+          body: { text: body },
+          action: { buttons: choices.map(({ id, title }) => ({ type: 'reply', reply: { id, title } })) },
+        },
+      }),
 
     sendButton: (to, { body, label, url }) =>
       send(to, {
