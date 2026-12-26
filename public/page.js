@@ -1,10 +1,18 @@
-import { LANGUAGES, startCall } from './call.js';
+import { CallError, LANGUAGES, MAX_PROBLEM_LENGTH, startCall } from './call.js';
+import { recordVoiceNote } from './voice-note.js';
 
 const STATUS_TEXT = {
   connecting: 'Connecting…',
   listening: 'Listening. Go ahead and speak.',
   speaking: 'Your helper is speaking.',
   ended: 'The call has ended.',
+};
+
+const SPEAK_BUTTON = {
+  idle: 'Say it instead',
+  starting: 'Opening the microphone…',
+  recording: 'Stop',
+  writing: 'Writing it down…',
 };
 
 function addLanguages(document, holder) {
@@ -25,7 +33,7 @@ const tokenIn = (pathname) => pathname.match(/^\/c\/([\w-]+)$/)?.[1];
 
 const MAX_LINES_SENT = 100;
 
-export async function mount({ window, mediaDevices, loadSdk, fetch = globalThis.fetch }) {
+export async function mount({ window, mediaDevices, Recorder, loadSdk, fetch = globalThis.fetch }) {
   const { document } = window;
   const get = (id) => document.getElementById(id);
   const [form, callPanel, lines] = [get('start'), get('call'), get('lines')];
@@ -79,6 +87,54 @@ export async function mount({ window, mediaDevices, loadSdk, fetch = globalThis.
     form.elements.language.value = language;
   }
 
+  let recording;
+
+  function showSpeakButton(state) {
+    get('speak').dataset.state = state;
+    get('speak').disabled = state === 'starting' || state === 'writing';
+    get('speak').textContent = SPEAK_BUTTON[state];
+  }
+
+  async function writeDown(note) {
+    const response = await fetch('/api/voice-note', {
+      method: 'POST',
+      headers: { 'Content-Type': note.type },
+      body: note,
+    });
+    if (response.status === 429) throw new CallError('We’ve had a lot of voice notes. Please type your problem.');
+    if (!response.ok) throw new Error(`The voice note was refused: HTTP ${response.status}`);
+    const { text, language } = await response.json();
+    if (!text) throw new CallError('We couldn’t hear anything. Try again, closer to the phone.');
+    get('problem').value = text.slice(0, MAX_PROBLEM_LENGTH);
+    if (language) form.elements.language.value = language;
+    get('heard').textContent = `${language ? `We heard ${language}. ` : ''}Check the words above, and fix anything that’s wrong.`;
+  }
+
+  /** One button: tap to speak, tap again to stop. */
+  async function speak() {
+    if (recording) return recording.stop();
+    showMessage('');
+    get('heard').textContent = '';
+    showSpeakButton('starting');
+    try {
+      recording = await recordVoiceNote({ mediaDevices, Recorder });
+      get('heard').textContent = 'Listening. Say it in your own language, in up to 28 seconds.';
+      showSpeakButton('recording');
+      const note = await recording.done;
+      recording = undefined;
+      get('heard').textContent = '';
+      showSpeakButton('writing');
+      await writeDown(note);
+    } catch (error) {
+      console.error(error);
+      get('heard').textContent = '';
+      showMessage(error instanceof CallError ? error.message : 'We couldn’t write that down. Try again, or type it.');
+    } finally {
+      recording = undefined;
+      showSpeakButton('idle');
+    }
+  }
+
   function showStatus(status) {
     get('status').textContent = STATUS_TEXT[status];
     callPanel.dataset.status = status;
@@ -92,8 +148,16 @@ export async function mount({ window, mediaDevices, loadSdk, fetch = globalThis.
   let sdk;
   try {
     const status = await (await fetch('/api/status')).json();
+    if (status.voiceNotes && Recorder && mediaDevices?.getUserMedia) {
+      get('speak').hidden = false;
+      get('speak').addEventListener('click', speak);
+    }
     if (!status.ready) {
-      showMessage('Calls aren’t switched on yet. The team still has to add its Sarvam details.');
+      showMessage(
+        status.voiceNotes
+          ? 'Calls aren’t switched on yet. You can already try saying your problem.'
+          : 'Calls aren’t switched on yet. The team still has to add its Sarvam details.',
+      );
       return;
     }
     if (token) await fillInFromWhatsApp();
@@ -106,6 +170,10 @@ export async function mount({ window, mediaDevices, loadSdk, fetch = globalThis.
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
+    if (recording) {
+      showMessage('Tap Stop first, then start the call.');
+      return;
+    }
     if (!get('problem').value.trim()) {
       showMessage('Write a line about your problem first.');
       return;

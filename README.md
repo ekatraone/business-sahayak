@@ -32,6 +32,7 @@ Our first example is the price question above: by the end of the call, the owner
 | --- | --- |
 | Page where the owner writes the problem, picks a language and taps "Start call" | Built |
 | Server that keeps the Sarvam key private and limits the number of calls | Built |
+| "Say it instead" on the page: the owner speaks the problem, and Saaras writes it down. It needs only the key | Built |
 | Live transcript on the page during the call | Built |
 | WhatsApp tip, and the owner's problem by text or voice note | Built |
 | WhatsApp button that opens the call page with the problem filled in | Built |
@@ -50,7 +51,7 @@ Our first example is the price question above: by the end of the call, the owner
 | Product | What it does here | State |
 | --- | --- | --- |
 | Voice Agents | Runs the call, started from our own page with Sarvam's web SDK | In the code, waiting for its first real call |
-| Saaras | Turns the owner's voice note into text | In the code, waiting for its first real voice note |
+| Saaras | Turns the owner's voice note into text, on the page and on WhatsApp | In the code, waiting for its first real voice note |
 | Token Factory, with Gemma 4 | Sums up the problem before the call, and the steps after it | In the code, waiting for its first real message |
 
 ## Set it up
@@ -78,6 +79,8 @@ You need [Node.js](https://nodejs.org) 20.12 or newer, and a Sarvam account with
    ```
 
 5. Write a problem and tap **Start call**. This works without WhatsApp.
+
+With only `SARVAM_API_KEY` set, you can already tap **Say it instead** and see your words written down. That is the quickest way to check the key.
 
 To try it on a phone, the page has to be served over https, because phones allow the microphone only there. When you host it, set `TRUST_PROXY_HOPS` to the number of proxies your provider uses, which is 2 on Railway. Otherwise all visitors share one hourly limit. Run the tests with `npm test`. They need no key and make no calls.
 

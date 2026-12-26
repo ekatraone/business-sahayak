@@ -25,6 +25,9 @@ const INVITE_PAGE = /^\/c\/[\w-]+$/;
 const INVITE_API = /^\/api\/invites\/([\w-]+)$/;
 const TRANSCRIPT_API = /^\/api\/invites\/([\w-]+)\/transcript$/;
 
+// What browsers record in: Chrome uses webm, Safari uses mp4, and Firefox can use ogg.
+const VOICE_NOTE_TYPES = ['audio/webm', 'audio/mp4', 'audio/ogg'];
+
 const MAX_BODY_BYTES = 1024 * 1024;
 
 class RequestError extends Error {
@@ -98,7 +101,7 @@ function visitorOf(req, proxyHops) {
 function refuseOtherSites(req) {
   const site = req.headers['sec-fetch-site'];
   if (site && site !== 'same-origin') {
-    throw new RequestError(403, 'Calls can only start from this page.');
+    throw new RequestError(403, 'This works only from our own page.');
   }
 }
 
@@ -107,7 +110,7 @@ async function readBody(req) {
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) throw new RequestError(413, 'Too much text.');
+    if (size > MAX_BODY_BYTES) throw new RequestError(413, 'Too much at once.');
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
@@ -136,6 +139,31 @@ export function createApp(config, { fetch = globalThis.fetch, sdkDir = SDK_DIR, 
     perPersonPerHour: config.maxCallsPerVisitorPerHour,
     now,
   });
+  const voiceNoteLimits = createLimits({
+    perDay: config.maxVoiceNotesPerDay,
+    perPersonPerHour: config.maxVoiceNotesPerVisitorPerHour,
+    now,
+  });
+
+  /** The owner says the problem on the page, and Saaras writes it down. We keep no recording. */
+  async function writeDownVoiceNote(req, res) {
+    if (!config.modelsApiKey) throw new RequestError(503, 'Voice notes are not set up yet.');
+    refuseOtherSites(req);
+    const type = (req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    if (!VOICE_NOTE_TYPES.includes(type)) throw new RequestError(415, 'Not a recording we can read.');
+    const audio = await readBody(req);
+    if (!audio.length) throw new RequestError(400, 'The recording is empty.');
+    const use = voiceNoteLimits.take(visitorOf(req, config.trustProxyHops));
+    if (!use.ok) throw new RequestError(429, 'Too many voice notes for now.');
+    try {
+      const { text, language } = await sarvam.transcribe(audio, type);
+      return sendJson(res, 200, { text, language: language ?? null });
+    } catch (error) {
+      log.error(error.message);
+      use.release();
+      throw new RequestError(error.status === 429 ? 429 : 502, 'Sarvam could not read the recording.');
+    }
+  }
 
   /**
    * Asks Sarvam for a single-use call address. The API key and the agent's
@@ -196,9 +224,10 @@ export function createApp(config, { fetch = globalThis.fetch, sdkDir = SDK_DIR, 
     }
     const transcriptOf = pathname.match(TRANSCRIPT_API)?.[1];
     if (transcriptOf && req.method === 'POST') return receiveTranscript(req, res, transcriptOf);
+    if (pathname === '/api/voice-note' && req.method === 'POST') return writeDownVoiceNote(req, res);
     if (req.method !== 'GET') throw new RequestError(405, 'Not allowed.');
 
-    if (pathname === '/api/status') return sendJson(res, 200, { ready: !config.missing.length });
+    if (pathname === '/api/status') return sendJson(res, 200, { ready: !config.missing.length, voiceNotes: Boolean(config.modelsApiKey) });
     const inviteToken = pathname.match(INVITE_API)?.[1];
     if (inviteToken) {
       const invite = conversation.invite(inviteToken);

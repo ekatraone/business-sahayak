@@ -21,6 +21,8 @@
         <label for="problem">Your problem</label>
         <textarea id="problem" rows="3" maxlength="300" required
           placeholder="A customer asked for the price and I don’t know how to reply"></textarea>
+        <button id="speak" class="second" type="button" hidden>Say it instead</button>
+        <p id="heard" class="small" role="status"></p>
 
         <label for="name">Your first name <span class="optional">(optional)</span></label>
         <input id="name" maxlength="40" autocomplete="given-name">
@@ -31,7 +33,7 @@
         </fieldset>
 
         <button id="start-call" type="submit" disabled>Start call</button>
-        <p class="small">You’ll be talking to an AI helper, not a person. Your voice goes to Sarvam, which runs the call. Please don’t share passwords, OTPs or bank details.</p>
+        <p class="small">You’ll be talking to an AI helper, not a person. Your voice goes to Sarvam, which writes down what you say and runs the call. Please don’t share passwords, OTPs or bank details.</p>
       </form>
 
       <section id="call" hidden aria-label="Your call">

@@ -135,6 +135,18 @@ button:disabled {
   cursor: default;
 }
 
+.second {
+  margin-top: 0.25rem;
+  border: 2px solid var(--brand);
+  background: transparent;
+  color: var(--brand);
+}
+
+.second[data-state='recording'] {
+  border-color: var(--stop);
+  color: var(--stop);
+}
+
 #hang-up {
   border: 2px solid var(--stop);
   background: transparent;

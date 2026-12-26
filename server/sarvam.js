@@ -1,6 +1,9 @@
 const RUNTIME_URL = 'https://apps.sarvam.ai/api/app-runtime/';
 const MODELS_URL = 'https://api.sarvam.ai/';
 
+/** Saaras tells the format by the file's name as well as its type. */
+const EXTENSIONS = { 'audio/ogg': 'ogg', 'audio/webm': 'webm', 'audio/mp4': 'm4a' };
+
 /** The languages that the page, the messages and the voice agent all share. */
 export const LANGUAGES = ['Hindi', 'Marathi', 'Gujarati', 'English'];
 
@@ -87,8 +90,9 @@ export function createSarvam(config, { fetch = globalThis.fetch } = {}) {
 
     /** Saaras: a voice note of up to 30 seconds, as text in the language it was spoken in. */
     async transcribe(audio, mimeType) {
+      const type = mimeType.split(';')[0].trim();
       const form = new FormData();
-      form.set('file', new Blob([audio], { type: mimeType.split(';')[0].trim() }), 'voice-note.ogg');
+      form.set('file', new Blob([audio], { type }), `voice-note.${EXTENSIONS[type] ?? 'ogg'}`);
       form.set('model', 'saaras:v4');
       form.set('mode', 'transcribe');
       form.set('language_code', 'unknown');

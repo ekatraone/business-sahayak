@@ -63,7 +63,7 @@ test('a network failure gives a clear error', async () => {
 
 test('calls stay off until every Sarvam detail is set', async () => {
   const base = await serve({ env: { SARVAM_APP_ID: ' ' } });
-  assert.deepEqual(await (await fetch(`${base}/api/status`)).json(), { ready: false });
+  assert.deepEqual(await (await fetch(`${base}/api/status`)).json(), { ready: false, voiceNotes: true });
   assert.equal((await fetch(base + CALL_PATH)).status, 503);
 });
 
@@ -130,4 +130,50 @@ test('SDK imports without a file extension lead to the real file', async () => {
   assert.equal((await fetch(`${base}/sdk/conversation`)).url, `${base}/sdk/conversation.js`);
   assert.equal((await fetch(`${base}/sdk/types`)).url, `${base}/sdk/types/index.js`);
   assert.equal((await fetch(`${base}/sdk/nothing`)).status, 404);
+});
+
+const sendNote = (base, options = {}) =>
+  fetch(`${base}/api/voice-note`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'audio/webm;codecs=opus', ...options.headers },
+    body: options.body ?? 'sound',
+  });
+
+test('a voice note on the page needs only the key, and comes back as text', async () => {
+  const asked = [];
+  const base = await serve({
+    env: { SARVAM_ORG_ID: '', SARVAM_WORKSPACE_ID: '', SARVAM_APP_ID: '' },
+    fetch: async (url, { headers, body }) => {
+      const file = body.get('file');
+      asked.push({ url: String(url), key: headers['api-subscription-key'], name: file.name, type: file.type, text: await file.text() });
+      return Response.json({ transcript: ' ग्राहक ने दाम पूछा है ', language_code: 'hi-IN' });
+    },
+  });
+  const response = await sendNote(base);
+  assert.deepEqual(await response.json(), { text: 'ग्राहक ने दाम पूछा है', language: 'Hindi' });
+  assert.deepEqual(asked, [
+    { url: 'https://api.sarvam.ai/speech-to-text', key: 'test-key', name: 'voice-note.webm', type: 'audio/webm', text: 'sound' },
+  ]);
+});
+
+test('the page’s voice notes are limited, and refused from elsewhere or in another format', async () => {
+  let asked = 0;
+  const fake = async () => {
+    asked += 1;
+    return asked === 1 ? new Response('test-key', { status: 403 }) : Response.json({ transcript: 'ok', language_code: 'ta-IN' });
+  };
+  const base = await serve({ env: { MAX_VOICE_NOTES_PER_VISITOR_PER_HOUR: '1' }, fetch: fake });
+  assert.equal((await sendNote(base, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+  assert.equal((await sendNote(base, { headers: { 'Content-Type': 'text/plain' } })).status, 415);
+  assert.equal((await sendNote(base, { body: Buffer.alloc(0) })).status, 400);
+  assert.equal(asked, 0);
+
+  const refused = await sendNote(base);
+  assert.equal(refused.status, 502);
+  assert.doesNotMatch(await refused.text(), /test-key/);
+  assert.deepEqual(await (await sendNote(base)).json(), { text: 'ok', language: null });
+  assert.equal((await sendNote(base)).status, 429);
+
+  const off = await serve({ env: { SARVAM_API_KEY: '' } });
+  assert.equal((await sendNote(off)).status, 503);
 });
