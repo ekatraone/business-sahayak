@@ -20,9 +20,17 @@ Owners of small businesses in India who have just learned about an AI tool and w
 2. **Call:** they enter their mobile number, and Mira rings them, already knowing the problem. They can also talk in the browser instead.
 3. **One step at a time:** Mira asks one question at a time and waits while they try.
 
-WhatsApp comes next, around the same call: a tip after the workshop, the steps in a message after the call, and a check-in a few days later.
+WhatsApp comes next, and will take the place of the page:
 
-Mira rings only when someone asks on the page. The page tells people to enter only their own number, but nothing checks that yet, so the server allows few calls.
+```text
+WhatsApp: what are you stuck on? ──> when should Mira call? ──> Mira rings at that time
+    ^                                                                      │
+    └── "Did that sort it out?" <── the steps, in the owner's language <───┘
+```
+
+The owner picks "Call me now", "In 1 hour" or writes a time, like "शाम 6 बजे". If they don't pick up, WhatsApp asks for another time. If they ring Mira themselves, their steps can come back on WhatsApp too. A check-in a few days later is planned.
+
+Mira rings only when someone asks. The page tells people to enter only their own number, but nothing checks that yet, so the server allows few calls.
 
 Our first example is the price question above: by the end of the call, the owner has written a clear reply themselves and knows how to do it again.
 
@@ -35,9 +43,9 @@ Our first example is the price question above: by the end of the call, the owner
 | "Call my phone": Mira rings the owner and already knows the problem | Works, with real calls in Hindi |
 | Server that keeps the Sarvam key private and limits the calls | Works |
 | Call in the browser, with a live transcript | Built and tested against a stand-in |
-| WhatsApp tip, and the problem by text or voice note | Built and tested against a stand-in, not connected |
-| WhatsApp button that opens the call page with the problem filled in | Built and tested against a stand-in, not connected |
-| Summary on WhatsApp after a call in the browser, and "Did that sort it out?" | Built and tested against a stand-in, not connected |
+| WhatsApp asks for the problem and a time, and Mira rings then | Built and tested against a stand-in, not connected |
+| Steps on WhatsApp after the call, and "Did that sort it out?" | Built and tested against a stand-in, not connected |
+| WhatsApp through MicroLearn, the course app that owns our number | Our side is built and tested against a stand-in. MicroLearn's side is planned |
 | Calls in Marathi, Gujarati and English | Allowed by the page, not tried on a real call |
 | Check that a number belongs to the person who typed it | Planned |
 | Check-in a few days later | Planned |
@@ -48,7 +56,7 @@ Our first example is the price question above: by the end of the call, the owner
 | --- | --- | --- | --- |
 | Voice Agents | Runs Mira. Our server asks Sarvam to ring the owner, or the page opens the call with Sarvam's web SDK | `callPhone` and `startCall` in `server/sarvam.js`, `public/call.js` | Real phone calls made |
 | Saaras v4 | Turns the owner's voice into text and detects the language | `transcribe` in `server/sarvam.js` | Works on the live page |
-| Token Factory, with Gemma 4 | Puts the owner's problem in one line before the call, and writes the steps after it | `understand` and `sumUp` in `server/sarvam.js` | The one line works on the live page. The steps run once WhatsApp is connected |
+| Token Factory, with Gemma 4 | Puts the owner's problem in one line, reads the time they want a call, and writes the steps after it | `understand`, `readTime` and `sumUp` in `server/sarvam.js` | The one line works on the live page. The rest runs once WhatsApp is connected |
 
 ## Set it up
 
@@ -86,6 +94,10 @@ Connect or rent a number in Sarvam, then fill in the "Call my phone" part of `.e
 
 ### Add WhatsApp
 
+With "Call my phone" set up as well, WhatsApp asks for a time and Mira rings. Without it, WhatsApp sends a link to the call page instead.
+
+If the number is your own:
+
 1. In your Meta app, open **WhatsApp > API Setup**. Use the test number, and add your own phones to its list of recipients.
 2. Put this app on an https address, because Meta sends messages only there.
 3. Fill in the WhatsApp part of `.env`, and restart the server.
@@ -93,6 +105,12 @@ Connect or rent a number in Sarvam, then fill in the "Call my phone" part of `.e
 5. Send "hi" from one of the listed phones.
 
 If a message doesn't arrive, the server's log gives WhatsApp's reason. With a test number it's often 131030: that phone isn't on the list from step 1.
+
+If the number belongs to another app of yours, as ours does to MicroLearn, that app passes messages on. Set `PUBLIC_URL`, `MICROLEARN_URL` and `MICROLEARN_SECRET`, and see [How another app passes messages on](#how-another-app-passes-messages-on).
+
+A booked call is lost when the server restarts, unless `DATA_FILE` points to a disk that stays.
+
+To send steps to people who ring Mira's number, add a webhook in Sarvam for that number's deployment, with the address `https://your-address/webhooks/mira-line`. Put its signing secret in `SARVAM_LINE_WEBHOOK_SECRET`.
 
 We only answer people who write first, so no message template is needed. WhatsApp allows these replies for 24 hours after a person's last message. The later check-in will need an approved template.
 
@@ -110,12 +128,29 @@ The browser never gets the key. The server always uses the agent named in its ow
 
 An owner who comes from WhatsApp opens a private link that lasts a day. When their call ends, the page sends the transcript to our server, Gemma turns it into a short list of steps, and WhatsApp delivers it.
 
+## How another app passes messages on
+
+The app that owns the WhatsApp number sends us each message that's meant for Mira, and we send every answer back through it.
+
+| | To us | From us |
+| --- | --- | --- |
+| Address | `POST {PUBLIC_URL}/webhooks/microlearn` | `POST {MICROLEARN_URL}/api/public/sahayak/send` |
+| Body | `id`, `from`, `type`, `text`, `replyId`, `name` | `to`, `payload`, `content`, `awaitsReply` |
+| Answer | 200 at once. Our reply comes separately | 200 once WhatsApp has the message |
+
+- `id` is WhatsApp's own message id, so a repeat is ignored. `from` and `to` are digits with the country code. `replyId` is the id of a tapped button.
+- `payload` is the message in WhatsApp's format, without the recipient. `content` is the same message as plain text, for a chat history.
+- Ours are the taps whose `replyId` starts with `mira:`, the words "MIRA" and "call me", and whatever someone writes after a message of ours with `awaitsReply: true`. Pass on STOP too, for anyone who has talked to Mira that day.
+- Both directions are signed with the shared secret. `X-Sahayak-Timestamp` is the time in seconds, and `X-Sahayak-Signature` is `sha256=` and the hex HMAC-SHA256 of `<timestamp>.<raw body>`. Refuse anything more than five minutes old.
+
+`test/loop.test.js` plays the other app, from the first message to the last.
+
 ## Privacy
 
 - This repo has no real participants' data. We test with our own phones.
-- Our server has no database. It keeps an owner's phone number, first name and problem in memory for up to a day, so that it can send the summary. Sending STOP deletes the name and the problem at once, and closes the link. The number stays in the daily message count until the day is over.
+- Our server has no database. It keeps an owner's phone number, first name, problem and booked call for up to a day after their last message, so that Mira can ring and we can send the steps. That's in memory, or in one file if `DATA_FILE` is set. Sending STOP deletes the name and the problem at once, and cancels the call. The number stays in the daily message count until the day is over.
 - The call transcript is used to write the summary, and our server doesn't keep it.
-- Sarvam processes the voice note, the messages and the call, and may keep records of them. For a call in the browser we give it a random id, never the owner's phone number. For "Call my phone" it gets the number, because it has to ring it. Our server keeps that number in memory for up to a day, only to limit calls. WhatsApp messages go through Meta.
+- Sarvam processes the voice note, the messages and the call, and may keep records of them. For a call in the browser we give it a random id, never the owner's phone number. For a phone call it gets the number, because it has to ring it. Our server keeps that number in memory for up to a day, only to limit calls. WhatsApp messages go through Meta.
 
 ## What came before the hackathon
 

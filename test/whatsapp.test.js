@@ -5,7 +5,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { createApp } from '../server/app.js';
 import { readConfig } from '../server/config.js';
 import { toWhatsApp } from '../server/format.js';
-import { MESSAGES, STOPPED, TIP } from '../server/messages.js';
+import { MESSAGES, START, STOPPED, TIP } from '../server/messages.js';
 
 const ENV = {
   SARVAM_API_KEY: 'test-key',
@@ -320,14 +320,17 @@ test('WhatsApp stays off until it is set up, and one person can’t flood it', a
   const off = await serve({ env: { PUBLIC_URL: '' } });
   assert.equal(await off.receive(off.text('hi')), 503);
   const on = await serve();
-  for (let i = 0; i < 15; i++) await on.receive(on.text('hi'));
-  assert.equal(on.sent.length, 12);
+  for (let i = 0; i < 33; i++) await on.receive(on.text('hi'));
+  assert.equal(on.sent.length, 30);
 });
 
 test('every fixed message fits WhatsApp’s limits', () => {
-  assert.ok(TIP.length <= 1024);
-  for (const { ready, button, worked, stuck } of Object.values(MESSAGES)) {
-    for (const label of [button, worked, stuck]) assert.ok(label.length <= 20, label);
-    assert.ok(ready('x'.repeat(300)).length <= 1024);
+  assert.ok(TIP.length <= 1024 && START.length <= 1024);
+  const keys = Object.keys(MESSAGES.English);
+  for (const [language, messages] of Object.entries(MESSAGES)) {
+    assert.deepEqual(Object.keys(messages), keys, language);
+    const { ready, when, button, worked, stuck, callNow, inAnHour, otherTime, cancel } = messages;
+    for (const label of [button, worked, stuck, callNow, inAnHour, otherTime, cancel]) assert.ok(label.length <= 20, label);
+    assert.ok(ready('x'.repeat(300)).length <= 1024 && when('x'.repeat(300)).length <= 1024);
   }
 });

@@ -4,7 +4,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createConversation } from './conversation.js';
 import { createLimits } from './limits.js';
+import { createMicroLearn, readHandover } from './microlearn.js';
 import { createSarvam, LANGUAGES } from './sarvam.js';
+import { isSigned } from './signature.js';
+import { createStore } from './store.js';
 import { createWhatsApp, isFromMeta, readFailures, readMessages, sameText } from './whatsapp.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -23,6 +26,9 @@ const SIGNED_URL_PATH = /^\/api\/sarvam\/orgs\/[^/]+\/workspaces\/[^/]+\/apps\/[
 // A link that we sent on WhatsApp, and what its page asks for.
 const INVITE_PAGE = /^\/c\/[\w-]+$/;
 const INVITE_API = /^\/api\/invites\/([\w-]+)$/;
+// Where Sarvam tells us that a call we placed has ended. Only Sarvam gets the token.
+const CALL_RESULT = /^\/webhooks\/call\/([\w-]{22})$/;
+const INTERACTION_ID = /^[\w:.\/-]{1,200}$/;
 const TRANSCRIPT_API = /^\/api\/invites\/([\w-]+)\/transcript$/;
 
 // What browsers record in: Chrome uses webm, Safari uses mp4, and Firefox can use ogg.
@@ -137,16 +143,11 @@ function parseJson(body) {
   }
 }
 
-export function createApp(config, { fetch = globalThis.fetch, sdkDir = SDK_DIR, now, log = console } = {}) {
+export function createApp(config, { fetch = globalThis.fetch, sdkDir = SDK_DIR, now, later, log = console } = {}) {
   const sarvam = createSarvam(config, { fetch });
-  const whatsappReady = !config.whatsapp.missing.length && !config.missing.length;
-  const conversation = createConversation({
-    whatsapp: createWhatsApp(config.whatsapp, { fetch }),
-    sarvam,
-    publicUrl: config.whatsapp.publicUrl,
-    now,
-    log,
-  });
+  // The number is either our own, or it belongs to MicroLearn, which passes messages on.
+  const microlearnReady = !config.microlearn.missing.length && Boolean(config.publicUrl) && !config.missing.length;
+  const whatsappReady = !microlearnReady && !config.whatsapp.missing.length && !config.missing.length;
   const callLimits = createLimits({
     perDay: config.maxCallsPerDay,
     perPersonPerHour: config.maxCallsPerVisitorPerHour,
@@ -157,6 +158,18 @@ export function createApp(config, { fetch = globalThis.fetch, sdkDir = SDK_DIR, 
     perDay: config.maxPhoneCallsPerDay,
     perPersonPerHour: config.maxCallsPerNumberPerHour,
     now,
+  });
+  const conversation = createConversation({
+    whatsapp: microlearnReady
+      ? createMicroLearn(config.microlearn, { fetch, now })
+      : createWhatsApp(config.whatsapp, { fetch }),
+    sarvam,
+    publicUrl: config.publicUrl,
+    ring: phoneCallsReady ? ringOwner : undefined,
+    now,
+    later,
+    log,
+    store: createStore({ file: config.dataFile, now, log }),
   });
   const voiceNoteLimits = createLimits({
     perDay: config.maxVoiceNotesPerDay,
@@ -169,6 +182,81 @@ export function createApp(config, { fetch = globalThis.fetch, sdkDir = SDK_DIR, 
     perPersonPerHour: config.maxSummariesPerVisitorPerHour,
     now,
   });
+
+  /** Rings someone who asked on WhatsApp. It counts towards the same limits as the page. */
+  async function ringOwner({ to, ...details }) {
+    const mobile = readMobile(to);
+    if (!mobile) return 'foreign';
+    const call = callLimits.take(mobile);
+    if (!call.ok) return 'full';
+    const use = numberLimits.take(mobile);
+    if (!use.ok) {
+      call.release();
+      return 'full';
+    }
+    try {
+      await sarvam.callPhone({ to: mobile, ...details });
+      return 'ringing';
+    } catch (error) {
+      log.error(error.message);
+      // After a timeout the phone may still ring, so only a clear "no" gives the use back.
+      if (!error.status) return 'ringing';
+      call.release();
+      use.release();
+      return 'failed';
+    }
+  }
+
+  /** MicroLearn passes on a message that's meant for Mira. We answer through its number. */
+  async function receiveHandover(req, res) {
+    if (!microlearnReady) throw new RequestError(503, 'MicroLearn is not set up yet.');
+    const body = await readBody(req);
+    const signed = isSigned({
+      secret: config.microlearn.secret,
+      seconds: req.headers['x-sahayak-timestamp'],
+      signature: req.headers['x-sahayak-signature'],
+      body,
+      now,
+    });
+    if (!signed) throw new RequestError(401, 'Wrong signature.');
+    const message = readHandover(parseJson(body));
+    if (!message) throw new RequestError(400, 'Not a message we can read.');
+    sendJson(res, 200, { handled: true });
+    conversation.receive(message);
+  }
+
+  /** The body isn't signed, so we take only the call's id from it, and ask Sarvam for the rest. */
+  async function receiveCallResult(req, res, token) {
+    const result = parseJson(await readBody(req)) ?? {};
+    sendJson(res, 200, {});
+    const id = result.interaction_id;
+    conversation
+      .callEnded(token, {
+        connected: result.status === 'connected',
+        interactionId: typeof id === 'string' && INTERACTION_ID.test(id) ? id : null,
+      })
+      .catch((error) => log.error(error.message));
+  }
+
+  /** Someone rang Mira themselves. Sarvam signs these. */
+  async function receiveLineCall(req, res) {
+    if (!config.lineSecret || !(microlearnReady || whatsappReady)) throw new RequestError(503, 'Not set up yet.');
+    const body = await readBody(req);
+    const signed = isSigned({
+      secret: config.lineSecret,
+      seconds: req.headers['sarvam-timestamp'],
+      signature: req.headers['sarvam-signature'],
+      body,
+      now,
+    });
+    if (!signed) throw new RequestError(401, 'Wrong signature.');
+    const { user_phone_number: phone, interaction_id: id } = parseJson(body) ?? {};
+    sendJson(res, 200, {});
+    const from = readMobile(phone)?.slice(1);
+    if (from && typeof id === 'string' && INTERACTION_ID.test(id)) {
+      conversation.lineCallEnded({ from, interactionId: id }).catch((error) => log.error(error.message));
+    }
+  }
 
   /** The owner says the problem on the page, and Saaras writes it down. We keep no recording. */
   async function writeDownVoiceNote(req, res) {
@@ -299,6 +387,10 @@ export function createApp(config, { fetch = globalThis.fetch, sdkDir = SDK_DIR, 
       if (req.method === 'GET') return verifyWebhook(url, res);
       if (req.method === 'POST') return receiveWebhook(req, res);
     }
+    if (pathname === '/webhooks/microlearn' && req.method === 'POST') return receiveHandover(req, res);
+    if (pathname === '/webhooks/mira-line' && req.method === 'POST') return receiveLineCall(req, res);
+    const resultOf = pathname.match(CALL_RESULT)?.[1];
+    if (resultOf && req.method === 'POST') return receiveCallResult(req, res, resultOf);
     const transcriptOf = pathname.match(TRANSCRIPT_API)?.[1];
     if (transcriptOf && req.method === 'POST') return receiveTranscript(req, res, transcriptOf);
     if (pathname === '/api/voice-note' && req.method === 'POST') return writeDownVoiceNote(req, res);
