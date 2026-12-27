@@ -2,7 +2,7 @@
   "name": "ekatra-on-call",
   "version": "0.1.0",
   "private": true,
-  "description": "WhatsApp tips plus a voice agent call that helps a small-business owner get past the step they are stuck on.",
+  "description": "A voice agent that calls small-business owners and helps them past the step they are stuck on.",
   "type": "module",
   "engines": {
     "node": ">=20.12"

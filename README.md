@@ -1,8 +1,8 @@
 # Business Sahayak
 
-A WhatsApp tip after a workshop, and a voice helper for when you're stuck.
+Say what you're stuck on, and Mira, a voice agent, calls you and works through it with you.
 
-**Status:** started on 25 December 2026 for the Sarvam Year-End Hackathon, in the "Learn a New Skill" track. The code for steps 1 to 4 below is written and tested against stand-ins for Sarvam and WhatsApp. It hasn't run against the real services yet, because the voice agent and the WhatsApp test number still have to be set up.
+**Status:** built from 25 December 2026 for the Sarvam Year-End Hackathon, in the "Learn a New Skill" track. On 26 December, Mira rang a real phone from our page and talked a tiffin price question through in Hindi. Abheejit played the owner. The WhatsApp part is written and tested, but not connected yet.
 
 ## The problem
 
@@ -16,13 +16,13 @@ Owners of small businesses in India who have just learned about an AI tool and w
 
 ## How it works
 
-1. **Tip:** after a session, the owner gets one tip on WhatsApp, and a question: are you stuck on anything?
-2. **Problem:** they answer by text or voice note, in their own language.
-3. **Call:** they tap a button, and a voice agent walks them through the problem. It gives one step at a time and waits while they try.
-4. **Summary:** WhatsApp sends them the steps they took, and asks if it worked. If not, they get another call.
-5. **Check-in:** a few days later, WhatsApp asks if they're still using the tool.
+1. **Problem:** on our page, the owner says or types what they're stuck on. Saaras writes it down and picks up the language.
+2. **Call:** they enter their mobile number, and Mira rings them, already knowing the problem. They can also talk in the browser instead.
+3. **One step at a time:** Mira asks one question at a time and waits while they try.
 
-The owner always asks for the call. They can talk in the browser, or type their mobile number and Mira, the voice agent, rings them. We don't ring anyone who hasn't asked.
+WhatsApp comes next, around the same call: a tip after the workshop, the steps in a message after the call, and a check-in a few days later.
+
+Mira rings only when someone asks on the page. The page tells people to enter only their own number, but nothing checks that yet, so the server allows few calls.
 
 Our first example is the price question above: by the end of the call, the owner has written a clear reply themselves and knows how to do it again.
 
@@ -30,30 +30,24 @@ Our first example is the price question above: by the end of the call, the owner
 
 | Part | State |
 | --- | --- |
-| Page where the owner writes the problem, picks a language and taps "Start call" | Built |
-| Server that keeps the Sarvam key private and limits the number of calls | Built |
-| "Say it instead" on the page: the owner speaks the problem, and Saaras writes it down. It needs only the key | Built |
-| "Call my phone" on the page: the owner types their number, and the agent rings it | Built |
-| Live transcript on the page during the call | Built |
-| WhatsApp tip, and the owner's problem by text or voice note | Built |
-| WhatsApp button that opens the call page with the problem filled in | Built |
-| Summary on WhatsApp after the call | Built |
-| "Did that sort it out?" with two buttons, and a new call link for "not yet" | Built |
-| Voice agent that handles the price question | First draft, ready to [paste into Sarvam](agent/README.md), not set up yet |
-| A real call in Hindi | Next |
-| A real WhatsApp conversation on Meta's test number | Next |
-| Demo video | [Script](DEMO.md) written, not recorded |
+| "Say it instead": the owner speaks the problem, and Saaras writes it down | Works on the live page |
+| "Call my phone": Mira rings the owner and already knows the problem | Works, with real calls in Hindi |
+| Server that keeps the Sarvam key private and limits the calls | Works |
+| Call in the browser, with a live transcript | Built and tested against a stand-in |
+| WhatsApp tip, and the problem by text or voice note | Built and tested against a stand-in, not connected |
+| WhatsApp button that opens the call page with the problem filled in | Built and tested against a stand-in, not connected |
+| Summary on WhatsApp after a call in the browser, and "Did that sort it out?" | Built and tested against a stand-in, not connected |
+| Calls in Marathi, Gujarati and English | Allowed by the page, not tried on a real call |
+| Check that a number belongs to the person who typed it | Planned |
 | Check-in a few days later | Planned |
-
-"Built" means that the code is here and passes its tests against stand-ins, not that it has met the real service.
 
 ## Sarvam products
 
-| Product | What it does here | State |
-| --- | --- | --- |
-| Voice Agents | Runs the call, started from our own page with Sarvam's web SDK | In the code, waiting for its first real call |
-| Saaras | Turns the owner's voice note into text, on the page and on WhatsApp | In the code, waiting for its first real voice note |
-| Token Factory, with Gemma 4 | Sums up the problem before the call, and the steps after it | In the code, waiting for its first real message |
+| Product | What it does here | Where in the code | State |
+| --- | --- | --- | --- |
+| Voice Agents | Runs Mira. Our server asks Sarvam to ring the owner, or the page opens the call with Sarvam's web SDK | `callPhone` and `startCall` in `server/sarvam.js`, `public/call.js` | Real phone calls made |
+| Saaras v4 | Turns the owner's voice into text and detects the language | `transcribe` in `server/sarvam.js` | Works on the live page |
+| Token Factory, with Gemma 4 | Sums up a WhatsApp message before the call, and the steps after it | `understand` and `sumUp` in `server/sarvam.js` | In the code, runs once WhatsApp is connected |
 
 ## Set it up
 
@@ -81,7 +75,7 @@ You need [Node.js](https://nodejs.org) 20.12 or newer, and a Sarvam account with
 
 5. Write a problem and tap **Start call**. This works without WhatsApp.
 
-With only `SARVAM_API_KEY` set, you can already tap **Say it instead** and see your words written down. That is the quickest way to check the key.
+With only `SARVAM_API_KEY` set, you can already tap **Say it instead** and see your words written down. If Sarvam refuses with a 403, the Voice Agents key doesn't cover speech: create a second key and set it as `SARVAM_MODELS_API_KEY`.
 
 To try it on a phone, the page has to be served over https, because phones allow the microphone only there. When you host it, set `TRUST_PROXY_HOPS` to the number of proxies your provider uses, which is 2 on Railway. Otherwise all visitors share one hourly limit. Run the tests with `npm test`. They need no key and make no calls.
 
@@ -133,7 +127,7 @@ Ekatra already teaches short courses on WhatsApp, and built [Ekatra Offline](htt
 | Handling one message at a time for each person, and logging why WhatsApp failed | The idea only |
 | Railway puts two proxies in front of an app | A lesson from running the earlier project |
 
-The call page, the voice agent, the voice notes and everything that uses Sarvam are new.
+The page, the voice agent, the phone calls, the voice notes and everything that uses Sarvam are new.
 
 ## Team
 

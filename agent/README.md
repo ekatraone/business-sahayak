@@ -1,12 +1,12 @@
-# The voice agent
+# Mira, the voice agent
 
-The agent lives in Sarvam's Voice Agents dashboard, not in this repo. This page has what to paste there. It is a first draft that nobody has tried on a call yet, so change it here whenever you change it there.
+The agent lives in Sarvam's Voice Agents dashboard, not in this repo. This page has what to paste there. The text below is the first version. Mira has been changed in the dashboard since then, so copy the current instructions back here before you rely on this page.
 
 The first version handles one problem well: **a customer asks for a price, and the owner needs a good reply quickly.**
 
 ## Set it up with one paste
 
-You need a laptop or desktop. The steps follow Sarvam's documentation, and nobody has tried them yet.
+You need a laptop or desktop. The steps follow Sarvam's documentation.
 
 1. In Voice Agents, open **Build > Agents**. Copy the whole message below into **What should your voice agent do?** and send it. That starts Genie, Sarvam's assistant, which builds the agent.
 2. When Genie is done, compare the agent with the message, because Genie may reword what you give it:
@@ -18,10 +18,10 @@ You need a laptop or desktop. The steps follow Sarvam's documentation, and nobod
 4. Make sure that a version is saved. If the agent still shows a draft, click the version next to its name and choose **Commit agent**. The page can't connect until a version is committed.
 5. Collect the four things listed under [What the app needs](#what-the-app-needs).
 
-Say no if Genie offers to call a phone number or to set up a campaign. This agent only answers calls that an owner starts on our page.
+Say no if Genie offers a test call or a campaign. To let owners ask for a call on their phone, connect a number later, as the [main README](../README.md#let-owners-ask-for-a-phone-call) says.
 
 ```text
-Build a new voice agent called "Business Sahayak". It talks to people who start a call from our own web page. It never phones anyone, so don't set up a phone number, a campaign or a test call. Use my greeting and instructions word for word. Don't shorten, reword or add to them.
+Build a new voice agent called "Business Sahayak". It talks to small-business owners who ask for a call on our own web page. Don't set up a phone number, a campaign or a test call. Use my greeting and instructions word for word. Don't shorten, reword or add to them.
 
 VARIABLES
 Create two input variables, each with an empty default value: owner_name and problem. Our page fills them when a call starts. Where the instructions say @owner_name and @problem, insert those variables.
