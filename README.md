@@ -16,7 +16,7 @@ Owners of small businesses in India who have just learned about an AI tool and w
 
 ## How it works
 
-1. **Problem:** on our page, the owner says or types what they're stuck on. Saaras writes it down and picks up the language.
+1. **Problem:** on our page, the owner says or types what they're stuck on. Saaras writes it down and picks up the language. Gemma can then put it in one line for Mira, which the owner can fix or swap back for their own words.
 2. **Call:** they enter their mobile number, and Mira rings them, already knowing the problem. They can also talk in the browser instead.
 3. **One step at a time:** Mira asks one question at a time and waits while they try.
 
@@ -31,6 +31,7 @@ Our first example is the price question above: by the end of the call, the owner
 | Part | State |
 | --- | --- |
 | "Say it instead": the owner speaks the problem, and Saaras writes it down | Works on the live page |
+| "Put it in one line": Gemma shortens a rambling problem for Mira | Works on the live page, tried with typed Hindi and Marathi. After a voice note it runs by itself, which is tested only against a stand-in |
 | "Call my phone": Mira rings the owner and already knows the problem | Works, with real calls in Hindi |
 | Server that keeps the Sarvam key private and limits the calls | Works |
 | Call in the browser, with a live transcript | Built and tested against a stand-in |
@@ -47,7 +48,7 @@ Our first example is the price question above: by the end of the call, the owner
 | --- | --- | --- | --- |
 | Voice Agents | Runs Mira. Our server asks Sarvam to ring the owner, or the page opens the call with Sarvam's web SDK | `callPhone` and `startCall` in `server/sarvam.js`, `public/call.js` | Real phone calls made |
 | Saaras v4 | Turns the owner's voice into text and detects the language | `transcribe` in `server/sarvam.js` | Works on the live page |
-| Token Factory, with Gemma 4 | Sums up a WhatsApp message before the call, and the steps after it | `understand` and `sumUp` in `server/sarvam.js` | In the code, runs once WhatsApp is connected |
+| Token Factory, with Gemma 4 | Puts the owner's problem in one line before the call, and writes the steps after it | `understand` and `sumUp` in `server/sarvam.js` | The one line works on the live page. The steps run once WhatsApp is connected |
 
 ## Set it up
 
@@ -75,7 +76,7 @@ You need [Node.js](https://nodejs.org) 20.12 or newer, and a Sarvam account with
 
 5. Write a problem and tap **Start call**. This works without WhatsApp.
 
-With only `SARVAM_API_KEY` set, you can already tap **Say it instead** and see your words written down. If Sarvam refuses with a 403, the Voice Agents key doesn't cover speech: create a second key and set it as `SARVAM_MODELS_API_KEY`.
+With only `SARVAM_API_KEY` set, you can already tap **Say it instead** and see your words written down, then put in one line. If Sarvam refuses with a 403, the Voice Agents key doesn't cover speech and text models: create a second key and set it as `SARVAM_MODELS_API_KEY`.
 
 To try it on a phone, the page has to be served over https, because phones allow the microphone only there. When you host it, set `TRUST_PROXY_HOPS` to the number of proxies your provider uses, which is 2 on Railway. Otherwise all visitors share one hourly limit. Run the tests with `npm test`. They need no key and make no calls.
 
