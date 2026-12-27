@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { toWhatsApp } from './format.js';
 import { createLimits } from './limits.js';
-import { MESSAGES, NOT_INDIAN, START, STOPPED, TIP } from './messages.js';
+import { MESSAGES, MIRA_STOPPED, NOT_INDIAN, START, STOPPED, TIP } from './messages.js';
 import { createStore } from './store.js';
 
 const MINUTE = 60 * 1000;
@@ -102,7 +102,7 @@ export function createConversation({
     const { from, type } = message;
     if (STOP.test(message.text)) {
       forget(from);
-      return whatsapp.sendText(from, STOPPED);
+      return whatsapp.sendText(from, whatsapp.sharedNumber ? MIRA_STOPPED : STOPPED);
     }
     if (message.buttonId) return answerButton(from, message.buttonId, message.name);
     if (KEYWORD.test(message.text)) return askProblem(from);

@@ -140,7 +140,7 @@ The app that owns the WhatsApp number sends us each message that's meant for Mir
 
 - `id` is WhatsApp's own message id, so a repeat is ignored. `from` and `to` are digits with the country code. `replyId` is the id of a tapped button.
 - `payload` is the message in WhatsApp's format, without the recipient. `content` is the same message as plain text, for a chat history.
-- Ours are the taps whose `replyId` starts with `mira:`, the words "MIRA" and "call me", and whatever someone writes after a message of ours with `awaitsReply: true`. Pass on STOP too, for anyone who has talked to Mira that day.
+- Ours are the taps whose `replyId` starts with `mira:`, the words "MIRA" and "call me", and whatever someone writes after a message of ours with `awaitsReply: true`. That lasts until our next message, or 30 minutes. A tap on any other button, or a word that belongs to the other app, isn't for us and ends the wait. Pass on STOP too, for 24 hours after someone last talked to Mira, because their call can be booked for the next day.
 - Both directions are signed with the shared secret. `X-Sahayak-Timestamp` is the time in seconds, and `X-Sahayak-Signature` is `sha256=` and the hex HMAC-SHA256 of `<timestamp>.<raw body>`. Refuse anything more than five minutes old.
 
 `test/loop.test.js` plays the other app, from the first message to the last.

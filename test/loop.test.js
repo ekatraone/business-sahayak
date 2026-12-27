@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createApp } from '../server/app.js';
 import { readConfig } from '../server/config.js';
-import { MESSAGES, NOT_INDIAN, START, STOPPED } from '../server/messages.js';
+import { MESSAGES, MIRA_STOPPED, NOT_INDIAN, START } from '../server/messages.js';
 import { isSigned, sign } from '../server/signature.js';
 
 // The whole loop, with stand-ins for MicroLearn and Sarvam, and a clock we set.
@@ -195,7 +195,7 @@ test('a booked call can move, be cancelled, or end with STOP', async () => {
   await receive({ text: 'price again' });
   await receive(tap(sent[5], English.inAnHour));
   await receive({ text: 'STOP' });
-  assert.equal(bodyOf(sent.at(-1)), STOPPED);
+  assert.equal(bodyOf(sent.at(-1)), MIRA_STOPPED);
   await pass(2 * HOUR);
   assert.equal(calls.length, 0);
 });

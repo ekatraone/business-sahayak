@@ -25,6 +25,8 @@ export function createMicroLearn({ url, secret }, { fetch = globalThis.fetch, no
   return {
     // MicroLearn's connection to WhatsApp has no way for us to fetch a recording.
     voiceNotes: false,
+    // Courses go out from the same number, so we speak only for Mira.
+    sharedNumber: true,
 
     sendText: (to, body, options) => send(to, { type: 'text', text: { body, preview_url: false } }, body, options),
 

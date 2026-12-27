@@ -22,6 +22,9 @@ Hello! What are you stuck on? Write it in one line, and Mira, our AI helper, wil
 
 (बंद करने के लिए STOP लिखें। Send STOP to end this.)`;
 
+/** On a number that also sends other things, like courses, STOP to Mira ends only Mira's part. */
+export const MIRA_STOPPED = 'ठीक है, मीरा अब न कॉल करेगी, न संदेश भेजेगी। OK, Mira won’t call or message you. Write MIRA to start again.';
+
 export const NOT_INDIAN = 'मीरा अभी सिर्फ़ भारतीय मोबाइल नंबर पर कॉल कर सकती है। For now, Mira can only call Indian mobile numbers.';
 
 export const STOPPED = 'ठीक है, अब कोई संदेश नहीं आएगा। OK, you won’t get any more messages. Send "hi" to start again.';
