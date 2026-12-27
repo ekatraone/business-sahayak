@@ -51,6 +51,8 @@ export function readConfig(env) {
     port: wholeNumber(env.PORT, 3000),
     maxVoiceNotesPerDay: wholeNumber(env.MAX_VOICE_NOTES_PER_DAY, 200),
     maxVoiceNotesPerVisitorPerHour: wholeNumber(env.MAX_VOICE_NOTES_PER_VISITOR_PER_HOUR, 20),
+    maxSummariesPerDay: wholeNumber(env.MAX_SUMMARIES_PER_DAY, 200),
+    maxSummariesPerVisitorPerHour: wholeNumber(env.MAX_SUMMARIES_PER_VISITOR_PER_HOUR, 20),
     maxCallsPerDay: wholeNumber(env.MAX_CALLS_PER_DAY, 40),
     maxCallsPerVisitorPerHour: wholeNumber(env.MAX_CALLS_PER_VISITOR_PER_HOUR, 5),
     maxPhoneCallsPerDay: wholeNumber(env.MAX_PHONE_CALLS_PER_DAY, 20),

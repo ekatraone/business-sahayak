@@ -95,6 +95,61 @@ export async function mount({ window, mediaDevices, Recorder, loadSdk, fetch = g
     get('speak').textContent = SPEAK_BUTTON[state];
   }
 
+  let ownWords = '';
+  let canShorten = false;
+
+  function offerOwnWords(words) {
+    ownWords = words;
+    get('own-words').hidden = !words;
+  }
+
+  /** Gemma puts the problem in one line for Mira. If that fails, the owner's own words stay. */
+  async function shorten(words, heard = '') {
+    const before = get('problem').value;
+    get('shorten').disabled = true;
+    get('heard').textContent = `${heard}Putting it in one line…`;
+    try {
+      const response = await fetch('/api/problem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: words }),
+      });
+      if (!response.ok) throw new Error(`The summary was refused: HTTP ${response.status}`);
+      const { problem } = await response.json();
+      if (get('problem').value !== before) {
+        // They kept typing, so what they wrote wins.
+        get('heard').textContent = '';
+      } else if (problem) {
+        get('problem').value = problem;
+        offerOwnWords(before);
+        get('heard').textContent = `${heard}This is the line that Mira will get. Fix anything that’s wrong.`;
+      } else {
+        get('heard').textContent = `${heard}Add what you’re stuck on, so that Mira can help.`;
+      }
+    } catch (error) {
+      console.error(error);
+      get('heard').textContent = `${heard}We couldn’t shorten it, so your own words are above. Check them, and fix anything that’s wrong.`;
+    } finally {
+      get('shorten').disabled = false;
+    }
+  }
+
+  function shortenTyped() {
+    const words = get('problem').value.trim();
+    if (recording) return showMessage('Tap Stop first.');
+    if (!words) return showMessage('Write a line about your problem first.');
+    showMessage('');
+    offerOwnWords('');
+    return shorten(words);
+  }
+
+  function useOwnWords() {
+    get('problem').value = ownWords;
+    offerOwnWords('');
+    get('heard').textContent = '';
+    get('problem').focus();
+  }
+
   async function writeDown(note) {
     const response = await fetch('/api/voice-note', {
       method: 'POST',
@@ -107,7 +162,9 @@ export async function mount({ window, mediaDevices, Recorder, loadSdk, fetch = g
     if (!text) throw new CallError('We couldn’t hear anything. Try again, closer to the phone.');
     get('problem').value = text.slice(0, MAX_PROBLEM_LENGTH);
     if (language) form.elements.language.value = language;
-    get('heard').textContent = `${language ? `We heard ${language}. ` : ''}Check the words above, and fix anything that’s wrong.`;
+    const heard = language ? `We heard ${language}. ` : '';
+    get('heard').textContent = `${heard}Check the words above, and fix anything that’s wrong.`;
+    if (canShorten) await shorten(text, heard);
   }
 
   /** One button: tap to speak, tap again to stop. */
@@ -115,6 +172,7 @@ export async function mount({ window, mediaDevices, Recorder, loadSdk, fetch = g
     if (recording) return recording.stop();
     showMessage('');
     get('heard').textContent = '';
+    offerOwnWords('');
     showSpeakButton('starting');
     try {
       recording = await recordVoiceNote({ mediaDevices, Recorder });
@@ -184,6 +242,12 @@ export async function mount({ window, mediaDevices, Recorder, loadSdk, fetch = g
     if (status.voiceNotes && Recorder && mediaDevices?.getUserMedia) {
       get('speak').hidden = false;
       get('speak').addEventListener('click', speak);
+    }
+    if (status.summaries) {
+      canShorten = true;
+      get('shorten').hidden = false;
+      get('shorten').addEventListener('click', shortenTyped);
+      get('own-words').addEventListener('click', useOwnWords);
     }
     if (!status.ready) {
       showMessage(

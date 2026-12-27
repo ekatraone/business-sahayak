@@ -31,6 +31,10 @@ const VOICE_NOTE_TYPES = ['audio/webm', 'audio/mp4', 'audio/ogg'];
 const MAX_BODY_BYTES = 1024 * 1024;
 
 const MAX_PROBLEM_LENGTH = 300;
+// About what 28 seconds of fast speech comes to.
+const MAX_WORDS_LENGTH = 1500;
+// The owner is waiting at the page, and their own words are still there.
+const SUMMARY_TIMEOUT_MS = 10_000;
 const MAX_NAME_LENGTH = 40;
 
 /** An Indian mobile number, however it was typed, as +91 and ten digits. */
@@ -160,6 +164,12 @@ export function createApp(config, { fetch = globalThis.fetch, sdkDir = SDK_DIR, 
     now,
   });
 
+  const summaryLimits = createLimits({
+    perDay: config.maxSummariesPerDay,
+    perPersonPerHour: config.maxSummariesPerVisitorPerHour,
+    now,
+  });
+
   /** The owner says the problem on the page, and Saaras writes it down. We keep no recording. */
   async function writeDownVoiceNote(req, res) {
     if (!config.modelsApiKey) throw new RequestError(503, 'Voice notes are not set up yet.');
@@ -177,6 +187,25 @@ export function createApp(config, { fetch = globalThis.fetch, sdkDir = SDK_DIR, 
       log.error(error.message);
       use.release();
       throw new RequestError(error.status === 429 ? 429 : 502, 'Sarvam could not read the recording.');
+    }
+  }
+
+  /** Turns the owner's words into the one line that Mira gets. Empty when there's no problem in them. */
+  async function sumUpProblem(req, res) {
+    if (!config.modelsApiKey) throw new RequestError(503, 'Summaries are not set up yet.');
+    refuseOtherSites(req);
+    const { text } = parseJson(await readBody(req)) ?? {};
+    const words = typeof text === 'string' ? text.trim().slice(0, MAX_WORDS_LENGTH) : '';
+    if (!words) throw new RequestError(400, 'The problem is missing.');
+    const use = summaryLimits.take(visitorOf(req, config.trustProxyHops));
+    if (!use.ok) throw new RequestError(429, 'Too many summaries for now.');
+    try {
+      const { isProblem, problem } = await sarvam.understand(words, { timeoutMs: SUMMARY_TIMEOUT_MS });
+      return sendJson(res, 200, { problem: isProblem ? problem.slice(0, MAX_PROBLEM_LENGTH) : '' });
+    } catch (error) {
+      log.error(error.message);
+      use.release();
+      throw new RequestError(error.status === 429 ? 429 : 502, 'Sarvam could not sum up the problem.');
     }
   }
 
@@ -273,10 +302,11 @@ export function createApp(config, { fetch = globalThis.fetch, sdkDir = SDK_DIR, 
     const transcriptOf = pathname.match(TRANSCRIPT_API)?.[1];
     if (transcriptOf && req.method === 'POST') return receiveTranscript(req, res, transcriptOf);
     if (pathname === '/api/voice-note' && req.method === 'POST') return writeDownVoiceNote(req, res);
+    if (pathname === '/api/problem' && req.method === 'POST') return sumUpProblem(req, res);
     if (pathname === '/api/phone-call' && req.method === 'POST') return ringPhone(req, res);
     if (req.method !== 'GET') throw new RequestError(405, 'Not allowed.');
 
-    if (pathname === '/api/status') return sendJson(res, 200, { ready: !config.missing.length, voiceNotes: Boolean(config.modelsApiKey), phoneCalls: phoneCallsReady });
+    if (pathname === '/api/status') return sendJson(res, 200, { ready: !config.missing.length, voiceNotes: Boolean(config.modelsApiKey), summaries: Boolean(config.modelsApiKey), phoneCalls: phoneCallsReady });
     const inviteToken = pathname.match(INVITE_API)?.[1];
     if (inviteToken) {
       const invite = conversation.invite(inviteToken);

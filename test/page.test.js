@@ -75,6 +75,49 @@ test('speaking fills in the problem and the language', async () => {
   assert.ok(tracks.every((track) => !track.live));
 });
 
+const withSummaries = { ready: false, voiceNotes: true, summaries: true };
+
+test('spoken words become one line for Mira, and the owner can take their own words back', async () => {
+  const answers = [
+    Response.json({ text: 'So this customer, um, wants a price', language: 'English' }),
+    Response.json({ problem: 'A customer wants a price.' }),
+  ];
+  const { elements, sent } = await open({ status: withSummaries, answer: () => answers.shift() });
+  elements.speak.listeners.click();
+  await wait(5);
+  elements.speak.listeners.click();
+  await wait(5);
+  assert.deepEqual(sent[1], { url: '/api/problem', type: 'application/json', size: { text: 'So this customer, um, wants a price' } });
+  assert.equal(elements.problem.value, 'A customer wants a price.');
+  assert.match(elements.heard.textContent, /We heard English\. This is the line that Mira will get/);
+  assert.equal(elements['own-words'].hidden, false);
+  elements['own-words'].listeners.click();
+  assert.equal(elements.problem.value, 'So this customer, um, wants a price');
+  assert.equal(elements['own-words'].hidden, true);
+});
+
+test('typed words stay when shortening fails, finds no problem, or the owner keeps typing', async () => {
+  let elements;
+  const answers = [
+    () => new Response('', { status: 502 }),
+    () => Response.json({ problem: '' }),
+    () => { elements.problem.value = 'typed more'; return Response.json({ problem: 'Short.' }); },
+  ];
+  ({ elements } = await open({ status: withSummaries, answer: () => answers.shift()() }));
+  await elements.shorten.listeners.click();
+  assert.match(elements.message.textContent, /problem first/);
+  elements.problem.value = 'typed';
+  await elements.shorten.listeners.click();
+  assert.match(elements.heard.textContent, /couldn’t shorten it/);
+  assert.equal(elements.problem.value, 'typed');
+  await elements.shorten.listeners.click();
+  assert.match(elements.heard.textContent, /Add what you’re stuck on/);
+  assert.equal(elements.problem.value, 'typed');
+  await elements.shorten.listeners.click();
+  assert.equal(elements.problem.value, 'typed more');
+  assert.equal(elements.shorten.disabled, false);
+});
+
 test('a refused voice note keeps what was typed and says what to do', async () => {
   const { elements } = await open({ answer: () => new Response('', { status: 502 }) });
   elements.problem.value = 'typed';

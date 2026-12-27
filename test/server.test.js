@@ -63,7 +63,7 @@ test('a network failure gives a clear error', async () => {
 
 test('calls stay off until every Sarvam detail is set', async () => {
   const base = await serve({ env: { SARVAM_APP_ID: ' ' } });
-  assert.deepEqual(await (await fetch(`${base}/api/status`)).json(), { ready: false, voiceNotes: true, phoneCalls: false });
+  assert.deepEqual(await (await fetch(`${base}/api/status`)).json(), { ready: false, voiceNotes: true, summaries: true, phoneCalls: false });
   assert.equal((await fetch(base + CALL_PATH)).status, 503);
 });
 
@@ -176,6 +176,60 @@ test('the page’s voice notes are limited, and refused from elsewhere or in ano
 
   const off = await serve({ env: { SARVAM_API_KEY: '' } });
   assert.equal((await sendNote(off)).status, 503);
+});
+
+const sumUp = (base, text, headers = {}) =>
+  fetch(`${base}/api/problem`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({ text }),
+  });
+const gemma = (answer) => Response.json({ choices: [{ message: { content: JSON.stringify(answer) } }] });
+
+test('Gemma puts the owner’s words in one line, and says when there’s no problem in them', async () => {
+  const asked = [];
+  const answers = [
+    { is_problem: true, problem: ' A customer wants a tiffin price. ', language: 'English' },
+    { is_problem: false, problem: '', language: 'English' },
+  ];
+  const base = await serve({
+    env: { SARVAM_MODELS_API_KEY: 'models-key' },
+    fetch: async (url, { headers, body }) => {
+      const { model, messages } = JSON.parse(body);
+      asked.push({ url: String(url), key: headers['api-subscription-key'], model, user: messages.at(-1).content });
+      return gemma(answers.shift());
+    },
+  });
+  assert.deepEqual(await (await sumUp(base, ' So, um, this customer… ')).json(), { problem: 'A customer wants a tiffin price.' });
+  assert.deepEqual(await (await sumUp(base, 'hello')).json(), { problem: '' });
+  assert.deepEqual(asked[0], {
+    url: 'https://api.sarvam.ai/v2/chat/completions', key: 'models-key', model: 'gemma4', user: 'So, um, this customer…',
+  });
+});
+
+test('summaries are limited, kept to a sensible length and refused from other sites', async () => {
+  const lengths = [];
+  const answers = [new Response('test-key', { status: 500 }), gemma({ is_problem: true, problem: 'y'.repeat(900), language: 'Hindi' })];
+  const base = await serve({
+    env: { MAX_SUMMARIES_PER_VISITOR_PER_HOUR: '1' },
+    fetch: async (url, { body }) => {
+      lengths.push(JSON.parse(body).messages.at(-1).content.length);
+      return answers.shift();
+    },
+  });
+  assert.equal((await sumUp(base, 'Price?', { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+  for (const text of ['', '  ', null, 5]) assert.equal((await sumUp(base, text)).status, 400, String(text));
+  assert.deepEqual(lengths, []);
+
+  const refused = await sumUp(base, 'Price?');
+  assert.equal(refused.status, 502);
+  assert.doesNotMatch(await refused.text(), /test-key/);
+  assert.equal((await (await sumUp(base, 'x'.repeat(5000))).json()).problem.length, 300);
+  assert.deepEqual(lengths, [6, 1500]);
+  assert.equal((await sumUp(base, 'Price?')).status, 429);
+
+  const off = await serve({ env: { SARVAM_API_KEY: '' } });
+  assert.equal((await sumUp(off, 'Price?')).status, 503);
 });
 
 const PHONE = { SARVAM_CONNECTION_ID: 'conn', SARVAM_PHONE_NUMBER: '+911234567890', SARVAM_PHONE_AGENT_VERSION: '3' };

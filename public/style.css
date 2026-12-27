@@ -148,6 +148,17 @@ button:disabled {
   color: var(--stop);
 }
 
+/* A quiet choice, but still big enough to tap. */
+.plain {
+  justify-self: start;
+  min-height: 2.75rem;
+  margin-top: 0;
+  padding: 0;
+  background: none;
+  color: var(--brand);
+  text-decoration: underline;
+}
+
 #phone-call {
   display: grid;
   gap: 0.5rem;
