@@ -2,6 +2,8 @@
 
 Say what you're stuck on, and Mira, a voice agent, calls you and works through it with you.
 
+**[Try the live page](https://ekatra-on-call-production.up.railway.app)** · **[Watch the 2-minute demo](https://drive.google.com/file/d/1p2pA7vvVVIW16Y_vyPeXYjBKV5XoRRUb/view?usp=drivesdk)**
+
 **Status:** built from 25 December 2026 for the Sarvam Year-End Hackathon, in the "Learn a New Skill" track. On 26 December, Mira rang a real phone from our page and talked a tiffin price question through in Hindi. Abheejit played the owner. The WhatsApp part is written and tested, but not connected yet.
 
 ## The problem
@@ -45,7 +47,7 @@ Our first example is the price question above: by the end of the call, the owner
 | Call in the browser, with a live transcript | Built and tested against a stand-in |
 | WhatsApp asks for the problem and a time, and Mira rings then | Built and tested against a stand-in, not connected |
 | Steps on WhatsApp after the call, and "Did that sort it out?" | Built and tested against a stand-in, not connected |
-| WhatsApp through MicroLearn, the course app that owns our number | Our side is built and tested against a stand-in. MicroLearn's side is planned |
+| WhatsApp through MicroLearn, the course app that owns our number | Both sides are built, and they work together in a test with stand-ins. Not switched on yet |
 | Calls in Marathi, Gujarati and English | Allowed by the page, not tried on a real call |
 | Check that a number belongs to the person who typed it | Planned |
 | Check-in a few days later | Planned |
